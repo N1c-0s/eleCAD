@@ -40,7 +40,7 @@
   /* ---------- Document, historique, sauvegarde ---------- */
 
   function vide() {
-    return { titre: 'Mon plan', murs: [], items: [], liens: [], circuits: [], actif: null, tableau: tableauDefaut() };
+    return { titre: 'Mon plan', murs: [], items: [], liens: [], circuits: [], actif: null, tableau: tableauDefaut(), devis: devisDefaut() };
   }
 
   function exemple() {
@@ -104,6 +104,13 @@
     return d;
   }
 
+  function preparer(d) {
+    migrer(d);
+    d.devis = Object.assign(devisDefaut(), d.devis || {});
+    d.devis.options = Object.assign(devisDefaut().options, d.devis.options || {});
+    return d;
+  }
+
   function commit() {
     hist = hist.slice(0, hpos + 1);
     hist.push(JSON.stringify(doc));
@@ -129,7 +136,7 @@
   }
 
   function charger(d) {
-    doc = migrer(Object.assign(vide(), d));
+    doc = preparer(Object.assign(vide(), d));
     sel = null; attente = null; trace = null;
     hist = []; hpos = -1;
     commit();
@@ -895,9 +902,12 @@
   function setMode(m) {
     mode = m;
     document.body.classList.toggle('mode-uni', m === 'uni');
+    document.body.classList.toggle('mode-devis', m === 'devis');
     document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
     $('#uni').hidden = m !== 'uni';
-    if (m === 'uni') { setOutil('select'); rendreUni(); ajusterUni(); } else appliquerVue();
+    $('#devis').hidden = m !== 'devis';
+    if (m !== 'plan') setOutil('select');
+    if (m === 'uni') { rendreUni(); ajusterUni(); } else if (m === 'devis') formulaireDevis(); else appliquerVue();
   }
 
   function ajusterUni() {
@@ -909,7 +919,54 @@
     rendreUni();
   }
 
-  function rendrePanneaux() { rendreProps(); rendreCircuits(); rendreTableau(); rendreNomen(); rendreUni(); aide(); }
+  /* ---------- Demande de devis ---------- */
+
+  function apercuDevis() {
+    if (mode !== 'devis') return;
+    $('#devis-apercu').innerHTML = htmlDevis(doc, numerotation(doc), protections(), lignesNomen());
+  }
+
+  function formulaireDevis() {
+    const D = doc.devis, T = doc.tableau;
+    const sel = (k, l) => `<select data-v="${k}">${opts(l, D[k])}</select>`;
+    $('#devis-form').innerHTML = `<h2>Demande de devis</h2>
+      <p>Complétez ces informations : le document se met à jour en dessous. Imprimez-le ou enregistrez-le en PDF, puis joignez le plan de position et le schéma unifilaire.</p>
+      <div class="dv-form">
+        <label class="champ"><span>Votre nom</span><input data-v="nom" value="${esc(D.nom)}" autocomplete="name"></label>
+        <label class="champ"><span>Téléphone</span><input data-v="telephone" value="${esc(D.telephone)}" autocomplete="tel"></label>
+        <label class="champ"><span>E-mail</span><input data-v="email" type="email" value="${esc(D.email)}" autocomplete="email"></label>
+        <label class="champ"><span>Adresse du chantier</span><input data-a="adresse" value="${esc(T.adresse || '')}" autocomplete="street-address"></label>
+        <label class="champ"><span>Travaux</span>${sel('travaux', ['Rénovation complète', 'Rénovation partielle', 'Construction neuve', 'Extension'])}</label>
+        <label class="champ"><span>Prestation</span>${sel('fourniture', ['Fourniture et pose', 'Pose seule (matériel fourni)'])}</label>
+        <label class="champ"><span>Occupation</span>${sel('occupe', ['Logement inoccupé pendant les travaux', 'Logement habité pendant les travaux'])}</label>
+        <label class="champ"><span>Début souhaité</span><input data-v="debut" value="${esc(D.debut)}" placeholder="ex. mars 2027"></label>
+        <label class="champ"><span>Réponse souhaitée avant le</span><input data-v="reponse" type="date" value="${esc(D.reponse)}"></label>
+      </div>
+      <fieldset class="dv-options"><legend>Prestations à chiffrer</legend>
+        ${Object.entries(OPTIONS_DEVIS).map(([k, l]) => `<label class="coche"><input type="checkbox" data-o="${k}" ${D.options[k] ? 'checked' : ''}> ${esc(l)}</label>`).join('')}
+      </fieldset>
+      <label class="champ"><span>Remarques (accès, type de murs, matériel souhaité…)</span><textarea data-v="notes" rows="3">${esc(D.notes)}</textarea></label>
+      <div class="ligne">
+        <button class="btn plein" id="dv-imprimer">Imprimer / PDF</button>
+        <button class="btn" id="dv-copier">Copier le texte</button>
+        <button class="btn" id="dv-plan">Plan de position (SVG)</button>
+        <button class="btn" id="dv-uni">Schéma unifilaire (SVG)</button>
+      </div>`;
+    const f = $('#devis-form');
+    f.querySelectorAll('[data-v]').forEach((el) => {
+      el.addEventListener('input', () => { D[el.dataset.v] = el.value; apercuDevis(); });
+      el.addEventListener('change', () => { D[el.dataset.v] = el.value; commit(); apercuDevis(); });
+    });
+    f.querySelector('[data-a]').addEventListener('change', (e) => { T.adresse = e.target.value; commit(); apercuDevis(); rendreTableau(); });
+    f.querySelectorAll('[data-o]').forEach((el) => el.addEventListener('change', () => { D.options[el.dataset.o] = el.checked; commit(); apercuDevis(); }));
+    $('#dv-imprimer').addEventListener('click', () => { try { window.print(); } catch (e) { toast('Impression indisponible ici.'); } });
+    $('#dv-copier').addEventListener('click', () => copier($('#devis-doc').innerText, 'Demande de devis copiée'));
+    $('#dv-plan').addEventListener('click', () => telecharger(nomFichier('plan.svg'), new Blob([svgExport().texte], { type: 'image/svg+xml' })));
+    $('#dv-uni').addEventListener('click', () => telecharger(nomFichier('unifilaire.svg'), new Blob([schemaUnifilaire(doc, numerotation(doc)).texte], { type: 'image/svg+xml' })));
+    apercuDevis();
+  }
+
+  function rendrePanneaux() { rendreProps(); rendreCircuits(); rendreTableau(); rendreNomen(); rendreUni(); apercuDevis(); aide(); }
 
   /* ---------- Fichiers et export ---------- */
 
@@ -974,6 +1031,7 @@
   }
 
   function vueExport() { return mode === 'uni' ? schemaUnifilaire(doc, numerotation(doc)) : svgExport(); }
+
 
   function exporterPNG() {
     const { w, h, texte } = vueExport();
@@ -1108,7 +1166,7 @@
     if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
     const k = e.key.toLowerCase();
     const mod = e.ctrlKey || e.metaKey;
-    if (mode === 'uni' && !mod) return;
+    if (mode !== 'plan' && !mod) return;
     if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? refaire() : defaire(); }
     else if (mod && k === 'y') { e.preventDefault(); refaire(); }
     else if (mod && k === 'd') { e.preventDefault(); dupliquer(); }
@@ -1142,7 +1200,7 @@
   $('#annuler').addEventListener('click', defaire);
   $('#retablir').addEventListener('click', refaire);
   const zoomUni = (f) => { uniZoom = Math.min(3, Math.max(0.2, uniZoom * f)); rendreUni(); };
-  $('#ajuster').addEventListener('click', () => (mode === 'uni' ? ajusterUni() : ajuster()));
+  $('#ajuster').addEventListener('click', () => (mode === 'uni' ? ajusterUni() : mode === 'plan' ? ajuster() : null));
   $('#zoom-plus').addEventListener('click', () => (mode === 'uni' ? zoomUni(1.25) : zoomer(1 / 1.25)));
   $('#zoom-moins').addEventListener('click', () => (mode === 'uni' ? zoomUni(0.8) : zoomer(1.25)));
   document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
@@ -1177,7 +1235,7 @@
   construirePalette();
   let initial = null;
   try { const s = localStorage.getItem(CLE); if (s) initial = JSON.parse(s); } catch (e) { /* rien */ }
-  doc = migrer(Object.assign(vide(), initial || exemple()));
+  doc = preparer(Object.assign(vide(), initial || exemple()));
   commit();
   toutRendre();
   setOutil('select');

@@ -17,6 +17,7 @@
   <div class="groupe vues" role="group" aria-label="Vue">
     <button data-mode="plan" aria-pressed="true">Plan de position</button>
     <button data-mode="uni" aria-pressed="false">Schéma unifilaire</button>
+    <button data-mode="devis" aria-pressed="false">Demande de devis</button>
   </div>
   <div class="groupe outils-plan" role="toolbar" aria-label="Outils">
     <button data-outil="select" title="Sélection (V)">Sélection</button>
@@ -81,6 +82,7 @@
       <g id="c-apercu"></g>
     </svg>
     <div id="uni" class="uni" hidden></div>
+    <div id="devis" class="uni devis" hidden><div id="devis-form" class="devis-form"></div><div id="devis-apercu"></div></div>
     <div class="aide" id="aide"></div>
     <div class="etat" id="etat"></div>
   </section>
@@ -104,6 +106,7 @@
 <script src="js/symboles.js"></script>
 <script src="js/rgie.js"></script>
 <script src="js/unifilaire.js"></script>
+<script src="js/devis.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

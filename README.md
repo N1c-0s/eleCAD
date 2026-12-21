@@ -33,6 +33,19 @@ Généré automatiquement (bouton *Schéma unifilaire*) à partir des circuits e
 
 Export en **SVG** ou **PNG**, ou impression (*Fichier*). Les exports portent sur la vue affichée : plan de position ou unifilaire.
 
+## Demande de devis
+
+Le bouton **Demande de devis** construit, à partir du plan, un document à envoyer aux électriciens :
+
+- vos coordonnées, l'adresse du chantier, le type de travaux, la prestation (fourniture et pose ou pose seule), l'occupation du logement, les dates souhaitées ;
+- les prestations à chiffrer (dépose, saignées, tableau, prise de terre, schémas, contrôle par l'organisme agréé, démarches auprès du gestionnaire de réseau, option domotique) ;
+- un résumé chiffré, la composition du tableau avec le nombre de modules, les circuits avec une estimation des longueurs de câble, le détail pièce par pièce avec les repères, et l'appareillage à prévoir ;
+- vos remarques.
+
+*Imprimer / PDF* l'enregistre en PDF (choisissez « Enregistrer au format PDF » dans la fenêtre d'impression). *Copier le texte* permet de le coller dans un e-mail. Les deux boutons SVG fournissent le plan de position et le schéma unifilaire à joindre.
+
+Les longueurs de câble sont une estimation grossière (trajets à angle droit depuis le symbole *Tableau électrique*, 2,5 m par point, 15 % de marge) : l'entreprise doit les confirmer.
+
 ## Circuits et contrôles RGIE
 
 Types de circuits proposés : éclairage (1,5 mm² / 16 A), prises (2,5 mm² / 20 A), mixte, circuit dédié, taque, chauffage, boiler, volets, ventilation, borne VE. Section, calibre, câble et différentiel sont modifiables pour chaque circuit.
@@ -79,10 +92,11 @@ css/style.css       mise en forme
 js/symboles.js      symboles, types de circuits, tableau 4.11
 js/rgie.js          repérage A1/A2…, pièces, contrôles RGIE, répartition des différentiels
 js/unifilaire.js    génération du schéma unifilaire (SVG)
+js/devis.js         demande de devis (document imprimable)
 js/app.js           éditeur : plan, outils, panneaux, exports
 ```
 
-Le fichier `.json` contient `titre`, `murs`, `items`, `liens`, `circuits` et `tableau` (coordonnées en centimètres). Les plans enregistrés avec la première version (règles françaises) sont convertis à l'ouverture.
+Le fichier `.json` contient `titre`, `murs`, `items`, `liens`, `circuits`, `tableau` et `devis` (coordonnées en centimètres). Les plans enregistrés avec la première version (règles françaises) sont convertis à l'ouverture.
 
 ## Avertissement
 
