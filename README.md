@@ -1,6 +1,6 @@
 # eleCAD
 
-Application web pour dessiner des **plans électriques de logement** : murs, portes et fenêtres, symboles électriques, circuits, liaisons commande → point lumineux, nomenclature et export.
+Application web pour dessiner le **plan de position** et générer le **schéma unifilaire** d'une installation électrique domestique en **Belgique (RGIE)**.
 
 Aucune installation, aucune dépendance : HTML, CSS et JavaScript.
 
@@ -9,17 +9,51 @@ Aucune installation, aucune dépendance : HTML, CSS et JavaScript.
 - **En local** : ouvrez `index.html` dans votre navigateur (double-clic).
 - **En ligne avec GitHub Pages** : *Settings → Pages → Build and deployment → Deploy from a branch*, choisissez `main` et `/ (root)`. L'application sera ensuite à l'adresse `https://<utilisateur>.github.io/eleCAD/`.
 
-## Fonctions
+Le plan est sauvegardé automatiquement dans le navigateur. Pour le garder ailleurs ou le transmettre, utilisez *Fichier → Enregistrer (.json)*.
 
-- **Murs** : tracé point par point, angles droits par défaut (Maj pour un angle libre), aimantation sur la grille de 10 cm et sur les extrémités des autres murs, cotes automatiques, longueur et épaisseur modifiables.
-- **Portes et fenêtres** : elles s'insèrent dans le mur et le « percent » ; largeur réglable, sens d'ouverture inversable.
-- **Symboles** (40 environ) : éclairage, commandes, prises, circuits spécialisés, communication, chauffage et ventilation, sécurité, tableau. Les symboles muraux se calent tout seuls contre le mur le plus proche, tournés dans le bon sens (Alt pour une pose libre). On peut aussi les glisser depuis la palette.
-- **Circuits** : repère (C1, C2…), description, type (éclairage, prises 16 A / 20 A, spécialisé, cuisson, volets, chauffage, chauffe-eau, VMC, borne VE…) avec section et calibre usuels. Le circuit *actif* est attribué automatiquement aux symboles posés. Chaque circuit a sa couleur sur le plan.
-- **Vérifications** : dépassement du nombre de points par circuit (8 points d'éclairage, 8 prises en 1,5 mm², 12 prises en 2,5 mm², 1 appareil par circuit spécialisé), équipement non adapté au type de circuit, équipements sans circuit, commandes non reliées, absence de tableau.
-- **Liaisons** : reliez un interrupteur aux points qu'il commande (pointillés à la couleur du circuit).
-- **Nomenclature** : quantités par équipement et tableau de répartition des circuits, copiable ou téléchargeable en CSV (ouvrable dans Excel).
-- **Fichiers** : enregistrement / ouverture en `.json`, export **SVG** et **PNG** avec cartouche (titre, date, échelle, légende des circuits), impression.
-- Annuler / rétablir, sauvegarde automatique dans le navigateur, thème clair ou sombre selon le système, utilisable sur tablette et téléphone.
+## Plan de position
+
+- **Murs** : tracé point par point, angles droits par défaut (Maj pour un angle libre), aimantation sur la grille de 10 cm et sur les autres murs, cotes automatiques.
+- **Murs liés** : quand on déplace un mur, ou qu'on l'étire par une poignée, les symboles posés contre lui (prises, interrupteurs, portes, fenêtres…) suivent, et les murs raccordés s'étirent avec lui. Maintenez Alt pour déplacer le mur seul.
+- **Portes et fenêtres** insérées dans le mur, largeur réglable, sens d'ouverture inversable.
+- **Une quarantaine de symboles** : éclairage, commandes, prises, appareils (lave-linge, lave-vaisselle, sèche-linge, four, taque, boiler, borne VE), communication, chauffage et ventilation, sécurité, tableau. Les symboles muraux se calent contre le mur le plus proche (Alt pour une pose libre).
+- **Pièces** : l'outil *Texte / pièce* nomme les locaux. Chaque point est rattaché à la pièce la plus proche (sans traverser de mur), ce qui sert au schéma et à la détection de la salle de bain.
+- **Repères** : chaque point reçoit le repère de son circuit et un numéro (A1, A2, B1…), **identique sur le plan de position et sur le schéma unifilaire**.
+
+## Schéma unifilaire
+
+Généré automatiquement (bouton *Schéma unifilaire*) à partir des circuits et de l'onglet *Tableau* :
+
+- réseau (1N 230 V, 3 × 230 V ou 3N 400 V), compteur, disjoncteur général ;
+- différentiel de tête et différentiels en aval (sensibilité, type, calibre) ;
+- pour chaque circuit : lettre, disjoncteur (pôles et calibre), câble (ex. `XVB 3G2,5`), description ;
+- tous les points du circuit dans l'ordre, avec leur repère et leur pièce. Les interrupteurs sont dessinés avant les points lumineux qu'ils commandent (outil *Liaison*) ;
+- prise de terre (résistance RE, électrode, conducteur de terre), liaisons équipotentielles ;
+- cartouche : adresse, propriétaire, installateur, date, cadres pour la signature de l'installateur et le visa de l'organisme agréé.
+
+Export en **SVG** ou **PNG**, ou impression (*Fichier*). Les exports portent sur la vue affichée : plan de position ou unifilaire.
+
+## Circuits et contrôles RGIE
+
+Types de circuits proposés : éclairage (1,5 mm² / 16 A), prises (2,5 mm² / 20 A), mixte, circuit dédié, taque, chauffage, boiler, volets, ventilation, borne VE. Section, calibre, câble et différentiel sont modifiables pour chaque circuit.
+
+L'onglet *Circuits* signale notamment :
+
+- un disjoncteur trop fort pour la section (Livre 1, tableau 4.11 : 1,5 mm² → 16 A, 2,5 mm² → 20 A, 4 mm² → 25 A, 6 mm² → 40 A…) ;
+- des prises sur moins de 2,5 mm² ;
+- plus de **8 points** sur un circuit de prises ou mixte (une prise multiple, un appareil fixe ou un groupe de luminaires à commande commune comptent pour 1) ;
+- lave-linge, lave-vaisselle, sèche-linge, four ou taque sans circuit propre ;
+- moins de deux circuits d'éclairage quand il y a plus de deux locaux ;
+- l'absence de différentiel de tête (300 mA au plus), un différentiel de type AC (plus admis) ;
+- d'après l'arrêté royal du 5 mars 2023 (en vigueur le 1er juin 2023) :
+  - RE ≤ 30 Ω : prises, éclairage, salle de bain, lave-linge, sèche-linge et lave-vaisselle derrière un différentiel 30 mA, **8 circuits au plus** par différentiel 30 mA ;
+  - RE > 30 Ω : au moins deux différentiels 30 mA, **16 socles au plus** par différentiel 30 mA ;
+- borne de recharge : différentiel 30 mA propre, type B ou type A avec détection 6 mA DC ;
+- coordonnées de l'installateur manquantes.
+
+Le bouton **Répartir automatiquement** (onglet *Tableau*) propose une répartition : différentiel général 300 mA type A, puis des différentiels 30 mA type A en répartissant l'éclairage et les prises sur plusieurs différentiels, et un 30 mA type B pour chaque borne VE.
+
+L'onglet *Matériel* liste les protections du tableau, les câbles par circuit et les équipements posés, copiables en CSV (Excel).
 
 ## Raccourcis
 
@@ -34,21 +68,22 @@ Aucune installation, aucune dépendance : HTML, CSS et JavaScript.
 | F | Ajuster la vue |
 | + / − ou molette | Zoom |
 | Espace maintenu, ou glisser le fond | Se déplacer |
+| Alt | Poser ou déplacer sans accrocher au mur |
 | Échap / clic droit | Terminer le tracé, revenir à la sélection |
 
 ## Structure
 
 ```
-index.html        page de l'application
-css/style.css     mise en forme
-js/symboles.js    catalogue des symboles et des types de circuits
-js/app.js         éditeur : rendu SVG, outils, circuits, nomenclature, exports
+index.html          page de l'application
+css/style.css       mise en forme
+js/symboles.js      symboles, types de circuits, tableau 4.11
+js/rgie.js          repérage A1/A2…, pièces, contrôles RGIE, répartition des différentiels
+js/unifilaire.js    génération du schéma unifilaire (SVG)
+js/app.js           éditeur : plan, outils, panneaux, exports
 ```
 
-Pour ajouter un symbole, ajoutez une entrée dans `SYMBOLES` (`js/symboles.js`) : nom, famille (`cat`), `kind` (utilisé pour les contrôles de circuit), `mural: true` s'il se fixe au mur, et une fonction `draw()` qui renvoie le dessin SVG en centimètres, centré sur (0, 0), dos au mur vers le bas (+y).
-
-Le format de fichier `.json` contient `titre`, `murs`, `items`, `liens`, `circuits` ; toutes les coordonnées sont en centimètres.
+Le fichier `.json` contient `titre`, `murs`, `items`, `liens`, `circuits` et `tableau` (coordonnées en centimètres). Les plans enregistrés avec la première version (règles françaises) sont convertis à l'ouverture.
 
 ## Avertissement
 
-Les contrôles reprennent des règles usuelles de la NF C 15-100 pour le logement et restent indicatifs. Ils ne remplacent ni la norme complète ni l'avis d'un électricien qualifié.
+eleCAD aide à préparer les schémas et à repérer les erreurs courantes. Les contrôles sont indicatifs : ils ne couvrent pas tout le RGIE (volumes de la salle de bain, chutes de tension, mode de pose, parafoudres, etc.) et ne remplacent ni le texte officiel ni la visite de contrôle d'un organisme agréé, obligatoire avant la mise en service. Les schémas doivent être signés et conservés dans le dossier de l'installation.

@@ -21,6 +21,9 @@
   let attente = null;        // premier élément d'une liaison
   let drag = null;
   let espace = false;
+  let numCache = null;
+  let mode = 'plan';         // plan | uni
+  let uniZoom = 1;
 
   const uid = () => Math.random().toString(36).slice(2, 9);
   const coche = (id) => $('#' + id).checked;
@@ -37,7 +40,7 @@
   /* ---------- Document, historique, sauvegarde ---------- */
 
   function vide() {
-    return { titre: 'Mon plan', murs: [], items: [], liens: [], circuits: [], actif: null };
+    return { titre: 'Mon plan', murs: [], items: [], liens: [], circuits: [], actif: null, tableau: tableauDefaut() };
   }
 
   function exemple() {
@@ -46,13 +49,15 @@
     const m = (x1, y1, x2, y2, t) => d.murs.push({ id: uid(), x1, y1, x2, y2, t });
     m(0, 0, 900, 0, 20); m(900, 0, 900, 600, 20); m(900, 600, 0, 600, 20); m(0, 600, 0, 0, 20);
     m(550, 0, 550, 600, 10); m(550, 350, 900, 350, 10);
-    const c = (nom, type, desc) => { const o = { id: uid(), nom, type, desc, couleur: COULEURS[d.circuits.length % COULEURS.length] }; d.circuits.push(o); return o.id; };
-    const ecl = c('C1', 'eclairage', 'Éclairage général');
-    const pSej = c('C2', 'prises20', 'Prises séjour / cuisine');
-    const pCh = c('C3', 'prises20', 'Prises chambre');
-    const ll = c('C4', 'specialise', 'Lave-linge');
-    const cui = c('C5', 'cuisson', 'Plaque de cuisson');
-    const ch = c('C6', 'chauffage', 'Radiateurs');
+    const c = (type, desc) => { const o = nouveauCircuit(d, type, COULEURS[d.circuits.length % COULEURS.length]); o.desc = desc; d.circuits.push(o); return o.id; };
+    const ecl = c('eclairage', 'Éclairage séjour, salle d\u2019eau');
+    const ecl2 = c('eclairage', 'Éclairage chambre');
+    const pSej = c('prises', 'Prises séjour / cuisine');
+    const pCh = c('prises', 'Prises chambre');
+    const ll = c('dedie', 'Lave-linge');
+    const lv = c('dedie', 'Lave-vaisselle');
+    const cui = c('cuisson', 'Taque de cuisson');
+    const ch = c('chauffage', 'Radiateurs');
     const ids = {};
     const it = (type, x, y, rot, circuitId, label = '', extra = {}) => {
       const o = { id: uid(), type, x, y, rot, circuit: circuitId || null, label, ...extra };
@@ -69,8 +74,8 @@
     it('tableau', 270, 570, 0, null, 'Tableau');
     ids.i1 = it('simple', 225, 570, 0, ecl);
     ids.p1 = it('point', 275, 290, 0, ecl);
-    ids.i2 = it('simple', 575, 215, 90, ecl);
-    ids.p2 = it('point', 725, 160, 0, ecl);
+    ids.i2 = it('simple', 575, 215, 90, ecl2);
+    ids.p2 = it('point', 725, 160, 0, ecl2);
     ids.i3 = it('simple', 575, 405, 90, ecl);
     ids.p3 = it('point', 735, 470, 0, ecl);
     ids.a3 = it('applique', 650, 375, 180, ecl, 'Miroir');
@@ -87,11 +92,15 @@
     it('rj45', 800, 325, 0, null);
     it('tv', 525, 420, -90, null);
     it('lavelinge', 870, 520, -90, ll);
+    it('lavevaisselle', 30, 400, 90, lv);
     it('radiateur', 725, 30, 180, ch);
     it('radiateur', 30, 470, 90, ch);
     it('daaf', 450, 470, 0, null);
     d.liens.push({ id: uid(), a: ids.i1, b: ids.p1 }, { id: uid(), a: ids.i2, b: ids.p2 }, { id: uid(), a: ids.i3, b: ids.p3 }, { id: uid(), a: ids.i3, b: ids.a3 });
     d.actif = ecl;
+    d.titre = 'Exemple — appartement 2 pièces';
+    d.tableau.adresse = 'Rue de l\u2019Exemple 1, 1000 Bruxelles';
+    repartir(d);
     return d;
   }
 
@@ -120,7 +129,7 @@
   }
 
   function charger(d) {
-    doc = Object.assign(vide(), d);
+    doc = migrer(Object.assign(vide(), d));
     sel = null; attente = null; trace = null;
     hist = []; hpos = -1;
     commit();
@@ -242,8 +251,7 @@
     }
     let g = `<g data-k="item" data-id="${it.id}" style="color:${col}"><g transform="translate(${it.x} ${it.y}) rotate(${it.rot || 0}) scale(${sx} 1)">${S.draw(it)}${hit}</g>`;
     if (!sansEtiquette && !S.archi && it.type !== 'texte') {
-      const c = circuit(it.circuit);
-      const parts = [coche('reperes') && c ? c.nom : '', it.label].filter(Boolean);
+      const parts = [coche('reperes') ? numCache?.codes.get(it.id) : '', it.label].filter(Boolean);
       if (parts.length) {
         const r = (it.rot || 0) * Math.PI / 180;
         // Côté opposé au mur : (sin r, -cos r). L'ancrage suit cette direction.
@@ -261,6 +269,7 @@
   function rendreItems() {
     // Les portes et fenêtres d'abord, pour qu'elles « percent » les murs sans masquer les symboles.
     const tri = [...doc.items].sort((a, b) => (SYMBOLES[b.type]?.archi ? 1 : 0) - (SYMBOLES[a.type]?.archi ? 1 : 0));
+    numCache = numerotation(doc);
     C.items.innerHTML = tri.map((it) => dessinItem(it)).join('');
   }
 
@@ -375,6 +384,70 @@
     }
     it.x = coche('aimant') ? r10(q.x) : Math.round(q.x);
     it.y = coche('aimant') ? r10(q.y) : Math.round(q.y);
+  }
+
+  /* ---------- Murs liés : symboles accrochés et murs connectés suivent ---------- */
+
+  // Symboles muraux, portes et fenêtres posés contre (ou dans) ce mur.
+  function attaches(m) {
+    const L = longueur(m);
+    if (!L) return [];
+    const ux = (m.x2 - m.x1) / L, uy = (m.y2 - m.y1) / L, a = Math.atan2(uy, ux) * 180 / Math.PI;
+    const out = [];
+    for (const it of doc.items) {
+      const S = SYMBOLES[it.type];
+      if (!S || !(S.mural || S.archi)) continue;
+      const vx = it.x - m.x1, vy = it.y - m.y1;
+      const s = vx * ux + vy * uy, d = -vx * uy + vy * ux;
+      if (s < -1 || s > L + 1) continue;
+      if (S.archi ? Math.abs(d) > 3 : Math.abs(Math.abs(d) - (m.t / 2 + 20)) > 3) continue;
+      out.push({ id: it.id, s, e: L - s, d, dr: (it.rot || 0) - a, archi: !!S.archi });
+    }
+    return out;
+  }
+
+  // Replace les symboles accrochés ; « debut » : l'origine du mur a bougé, on garde la distance à l'extrémité.
+  function suivre(m, att, quoi) {
+    const L = longueur(m);
+    if (!L) return;
+    const ux = (m.x2 - m.x1) / L, uy = (m.y2 - m.y1) / L, a = Math.atan2(uy, ux) * 180 / Math.PI;
+    for (const at of att) {
+      const it = item(at.id);
+      if (!it) continue;
+      const s = Math.max(0, Math.min(L, quoi === 'debut' ? L - at.e : at.s));
+      const d = at.archi ? 0 : Math.sign(at.d) * (m.t / 2 + 20);
+      it.x = Math.round((m.x1 + ux * s - uy * d) * 10) / 10;
+      it.y = Math.round((m.y1 + uy * s + ux * d) * 10) / 10;
+      it.rot = normAngle(a + at.dr);
+      if (at.archi) it.t = m.t;
+    }
+  }
+
+  // À appeler avant de modifier un mur : quoi = 'tout' (déplacement), 'debut' ou 'fin' (extrémité).
+  function preparerMur(m, quoi) {
+    const bouts = quoi === 'tout' ? ['1', '2'] : quoi === 'debut' ? ['1'] : ['2'];
+    const joints = [];
+    for (const k of bouts) {
+      const P = k === '1' ? { x: m.x1, y: m.y1 } : { x: m.x2, y: m.y2 };
+      for (const w of doc.murs) {
+        if (w.id === m.id) continue;
+        for (const kk of ['1', '2']) {
+          const Q = kk === '1' ? { x: w.x1, y: w.y1 } : { x: w.x2, y: w.y2 };
+          if (Math.hypot(P.x - Q.x, P.y - Q.y) < 1) joints.push({ w, k, kk, att: attaches(w) });
+        }
+      }
+    }
+    return { m, quoi, att: attaches(m), joints };
+  }
+
+  function appliquerMur(ctx) {
+    const { m } = ctx;
+    suivre(m, ctx.att, ctx.quoi);
+    for (const j of ctx.joints) {
+      const P = j.k === '1' ? { x: m.x1, y: m.y1 } : { x: m.x2, y: m.y2 };
+      if (j.kk === '1') { j.w.x1 = P.x; j.w.y1 = P.y; } else { j.w.x2 = P.x; j.w.y2 = P.y; }
+      suivre(j.w, j.att, j.kk === '1' ? 'debut' : 'fin');
+    }
   }
 
   /* ---------- Outils ---------- */
@@ -509,7 +582,7 @@
     const o = trouverSel();
     if (!o) return;
     if (sel.k === 'item') { o.x += dx; o.y += dy; }
-    else if (sel.k === 'mur') { o.x1 += dx; o.x2 += dx; o.y1 += dy; o.y2 += dy; }
+    else if (sel.k === 'mur') { const ctx = preparerMur(o, 'tout'); o.x1 += dx; o.x2 += dx; o.y1 += dy; o.y2 += dy; appliquerMur(ctx); }
     else return;
     commit(); rendreMurs(); rendreItems(); rendreLiens(); rendreSel();
   }
@@ -518,7 +591,7 @@
 
   function montrerOnglet(n) {
     document.querySelectorAll('[data-onglet]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.onglet === n)));
-    for (const v of ['props', 'circuits', 'nomen']) $('#v-' + v).hidden = v !== n;
+    for (const v of ['props', 'circuits', 'tableau', 'nomen']) $('#v-' + v).hidden = v !== n;
   }
 
   function optionsCircuits(choisi, type) {
@@ -538,7 +611,7 @@
       v.innerHTML = `<h2>${esc(doc.titre || 'Plan')}</h2>
         <p>${doc.murs.length} murs (${metres(L)}) · ${n} équipements · ${doc.circuits.length} circuits · ${doc.liens.length} liaisons</p>
         <h4>Pour commencer</h4>
-        <p>1. Tracez les murs avec l\u2019outil <b>Mur</b>.<br>2. Ajoutez portes et fenêtres, puis les symboles de la palette.<br>3. Créez les circuits dans l\u2019onglet <b>Circuits</b> : le circuit actif est attribué aux nouveaux symboles.<br>4. Reliez les interrupteurs à leurs points avec <b>Liaison</b>.</p>
+        <p>1. Tracez les murs avec l\u2019outil <b>Mur</b>, nommez les pièces avec <b>Texte / pièce</b>.<br>2. Ajoutez portes et fenêtres, puis les symboles de la palette.<br>3. Créez les circuits (A, B, C…) dans l\u2019onglet <b>Circuits</b> : le circuit actif est attribué aux nouveaux symboles.<br>4. Reliez les interrupteurs à leurs points avec <b>Liaison</b>.<br>5. Réglez l\u2019alimentation, la terre et les différentiels dans <b>Tableau</b>.<br>6. Ouvrez <b>Schéma unifilaire</b> : il est généré automatiquement.</p>
         <h4>Raccourcis</h4>
         <div class="kbd"><b>V / M / L</b><span>Sélection, mur, liaison</span><b>R</b><span>Tourner de 90° (Maj : sens inverse)</span><b>Suppr</b><span>Effacer la sélection</span><b>Ctrl+D</b><span>Dupliquer</span><b>Ctrl+Z / Ctrl+Y</b><span>Annuler / rétablir</span><b>Flèches</b><span>Décaler de 10 cm (Maj : 1 cm)</span><b>F</b><span>Ajuster la vue</span><b>Espace</b><span>Maintenir pour se déplacer</span><b>Alt</b><span>Poser sans se caler au mur</span></div>`;
       return;
@@ -547,13 +620,13 @@
       v.innerHTML = `<h2>Mur</h2>
         <label class="champ"><span>Longueur (cm)</span><input id="p-long" type="number" min="1" step="1" value="${Math.round(longueur(o))}"></label>
         <label class="champ"><span>Épaisseur (cm)</span><input id="p-ep" type="number" min="1" max="80" step="1" value="${o.t}"></label>
-        <p>Glissez les poignées orange pour déplacer les extrémités.</p>
+        <p>Glissez les poignées orange pour déplacer les extrémités. Les symboles posés contre le mur et les murs raccordés suivent (Alt : déplacer le mur seul).</p>
         <div class="ligne"><button class="btn danger" id="p-suppr">Supprimer</button></div>`;
       $('#p-long').addEventListener('change', (e) => {
         const L = +e.target.value; const l0 = longueur(o);
-        if (L > 0 && l0 > 0) { o.x2 = Math.round(o.x1 + (o.x2 - o.x1) * L / l0); o.y2 = Math.round(o.y1 + (o.y2 - o.y1) * L / l0); commit(); rendreMurs(); rendreSel(); }
+        if (L > 0 && l0 > 0) { const ctx = preparerMur(o, 'fin'); o.x2 = Math.round(o.x1 + (o.x2 - o.x1) * L / l0); o.y2 = Math.round(o.y1 + (o.y2 - o.y1) * L / l0); appliquerMur(ctx); commit(); rendreMurs(); rendreItems(); rendreLiens(); rendreSel(); }
       });
-      $('#p-ep').addEventListener('change', (e) => { const t = +e.target.value; if (t > 0) { o.t = t; commit(); rendreMurs(); } });
+      $('#p-ep').addEventListener('change', (e) => { const t = +e.target.value; if (t > 0) { const ctx = preparerMur(o, 'tout'); o.t = t; appliquerMur(ctx); commit(); rendreMurs(); rendreItems(); rendreLiens(); } });
       $('#p-suppr').addEventListener('click', supprimer);
       return;
     }
@@ -566,7 +639,10 @@
     }
     const S = SYMBOLES[o.type];
     const avecCircuit = !S.archi && o.type !== 'texte';
+    const code = numerotation(doc).codes.get(o.id);
+    const loc = avecCircuit ? localDe(doc, o) : '';
     v.innerHTML = `<h2>${esc(S.nom)}</h2>
+      ${code || loc ? `<p>${code ? `Repère <b>${esc(code)}</b>` : 'Sans circuit'}${loc ? ' · ' + esc(loc) : ''}</p>` : ''}
       <label class="champ"><span>${o.type === 'texte' ? 'Texte' : 'Repère / note'}</span><input id="p-label" value="${esc(o.label || '')}" placeholder="${o.type === 'texte' ? '' : 'ex. plan de travail, h = 110 cm'}"></label>
       ${avecCircuit ? `<label class="champ"><span>Circuit</span><select id="p-circuit">${optionsCircuits(o.circuit, o.type)}</select></label>` : ''}
       ${S.archi ? `<label class="champ"><span>Largeur (cm)</span><input id="p-w" type="number" min="20" max="600" step="5" value="${o.w || 80}"></label>` : ''}
@@ -581,7 +657,7 @@
     const lab = $('#p-label');
     lab.addEventListener('input', () => { o.label = lab.value; rendreItems(); rendreSel(); });
     lab.addEventListener('change', () => commit());
-    $('#p-circuit')?.addEventListener('change', (e) => { o.circuit = e.target.value || null; commit(); rendreItems(); rendreLiens(); rendreCircuits(); rendreNomen(); });
+    $('#p-circuit')?.addEventListener('change', (e) => { o.circuit = e.target.value || null; commit(); rendreItems(); rendreLiens(); rendrePanneaux(); });
     $('#p-w')?.addEventListener('change', (e) => { o.w = Math.max(20, +e.target.value || 80); commit(); rendreItems(); rendreSel(); });
     $('#p-fs')?.addEventListener('change', (e) => { o.fs = Math.max(8, +e.target.value || 28); commit(); rendreItems(); rendreSel(); });
     $('#p-rg').addEventListener('click', () => tourner(-90));
@@ -591,62 +667,70 @@
     $('#p-suppr').addEventListener('click', supprimer);
   }
 
-  function compte(c) {
-    const T = TYPES_CIRCUIT[c.type];
-    const its = doc.items.filter((i) => i.circuit === c.id);
-    const n = T.compte ? its.filter((i) => T.compte.includes(kind(i))).length : its.length;
-    return { its, n, T };
-  }
+  /* ---------- Circuits (RGIE) ---------- */
 
-  function verifications() {
-    const out = [];
-    for (const c of doc.circuits) {
-      const { its, n, T } = compte(c);
-      if (T.max != null && n > T.max) out.push(`<b>${esc(c.nom)}</b> (${T.nom}) : ${n} points pour ${T.max} au maximum.`);
-      const mauvais = T.accepte ? its.filter((i) => !T.accepte.includes(kind(i))) : [];
-      if (mauvais.length) out.push(`<b>${esc(c.nom)}</b> : ${[...new Set(mauvais.map((i) => SYMBOLES[i.type].nom))].map(esc).join(', ')} sur un circuit ${T.nom.toLowerCase()}.`);
-    }
-    const sans = doc.items.filter((i) => !i.circuit && !SANS_CIRCUIT.includes(kind(i)));
-    if (sans.length) out.push(`${sans.length} équipement${sans.length > 1 ? 's' : ''} sans circuit : ${[...new Set(sans.map((i) => SYMBOLES[i.type].nom))].map(esc).join(', ')}.`);
-    const cmd = doc.items.filter((i) => ['simple', 'vaetvient', 'double', 'poussoir', 'detecteur'].includes(i.type) && !doc.liens.some((l) => l.a === i.id || l.b === i.id));
-    if (cmd.length) out.push(`${cmd.length} commande${cmd.length > 1 ? 's' : ''} reliée${cmd.length > 1 ? 's' : ''} à aucun point (outil Liaison).`);
-    if (doc.items.some((i) => !['archi', 'texte'].includes(kind(i))) && !doc.items.some((i) => i.type === 'tableau')) out.push('Aucun tableau électrique posé.');
-    return out;
+  const opts = (liste, val, lab = (x) => x) => liste.map((x) => `<option value="${x}" ${String(x) === String(val) ? 'selected' : ''}>${esc(lab(x))}</option>`).join('');
+
+  function alertes() {
+    const r = verifierRGIE(doc, numerotation(doc));
+    return (r.err.length || r.att.length ? '' : '<div class="alerte ok">Aucune anomalie détectée sur les règles contrôlées.</div>') +
+      r.err.map((a) => `<div class="alerte err">${esc(a)}</div>`).join('') +
+      r.att.map((a) => `<div class="alerte">${esc(a)}</div>`).join('') +
+      r.info.map((a) => `<div class="alerte info">${esc(a)}</div>`).join('');
   }
 
   function rendreCircuits() {
     const v = $('#v-circuits');
-    const al = verifications();
-    const types = Object.entries(TYPES_CIRCUIT).map(([k, T]) => `<option value="${k}">${T.nom} — ${T.section}, ${T.protection}</option>`).join('');
+    const num = numerotation(doc);
+    const T = doc.tableau;
+    const types = (val) => Object.entries(TYPES_CIRCUIT).map(([k, t]) => `<option value="${k}" ${k === val ? 'selected' : ''}>${esc(t.nom)}</option>`).join('');
+    const diffsOpt = (val) => `<option value="">— aucun —</option>` + T.diffs.map((d) => `<option value="${d.id}" ${d.id === val ? 'selected' : ''}>${esc(d.nom)} (${d.sens} mA)</option>`).join('');
+    const tri = T.reseau !== '1N230';
     v.innerHTML = `<h2>Circuits</h2>
-      ${al.length ? al.map((a) => `<div class="alerte">${a}</div>`).join('') : '<div class="alerte ok">Aucune anomalie détectée sur les règles contrôlées.</div>'}
-      <p style="margin-top:12px">Cliquez une carte pour rendre le circuit <b>actif</b> : il sera attribué aux symboles que vous posez.</p>
+      ${alertes()}
+      <p style="margin-top:12px">Cliquez une carte pour rendre le circuit <b>actif</b> : il est attribué aux symboles que vous posez. Chaque point reçoit un repère (A1, A2…) identique sur le plan et sur l\u2019unifilaire.</p>
       ${doc.circuits.map((c) => {
-        const { n, T } = compte(c);
-        const pct = T.max ? Math.min(100, n / T.max * 100) : Math.min(100, n * 10);
+        const TC = TYPES_CIRCUIT[c.type];
+        const n = points(doc, c, num);
+        const max = TC.max;
+        const pct = max ? Math.min(100, n / max * 100) : 0;
+        const cmax = CALIBRE_MAX[c.section];
         return `<div class="circuit ${c.id === doc.actif ? 'actif' : ''}" data-c="${c.id}">
           <div class="tete"><span class="pastille" style="background:${c.couleur}"></span>
-            <input data-f="nom" value="${esc(c.nom)}" aria-label="Repère du circuit">
-            <input data-f="desc" value="${esc(c.desc || '')}" placeholder="${esc(T.nom)}" aria-label="Description">
+            <input data-f="nom" value="${esc(c.nom)}" aria-label="Lettre du circuit">
+            <input data-f="desc" value="${esc(c.desc || '')}" placeholder="${esc(TC.nom)}" aria-label="Description">
             <button class="x" data-f="suppr" title="Supprimer le circuit" aria-label="Supprimer le circuit">×</button></div>
-          <select data-f="type" aria-label="Type de circuit">${types.replace(`value="${c.type}"`, `value="${c.type}" selected`)}</select>
-          <div class="info"><span>${T.section} · disjoncteur ${T.protection}</span><span>${n}${T.max != null ? ' / ' + T.max : ''} point${n > 1 ? 's' : ''}</span></div>
-          <div class="jauge ${T.max != null && n > T.max ? 'trop' : ''}"><i style="width:${pct}%"></i></div>
+          <select data-f="type" aria-label="Type de circuit">${types(c.type)}</select>
+          <div class="grille2">
+            <label><span>Section</span><select data-f="section">${opts(SECTIONS, c.section, (x) => fmt(x) + ' mm²')}</select></label>
+            <label><span>Disjoncteur</span><select data-f="calibre">${opts(CALIBRES, c.calibre, (x) => x + ' A')}</select></label>
+            <label><span>Câble</span><select data-f="cable">${opts(CABLES, c.cable)}</select></label>
+            <label><span>Différentiel</span><select data-f="diff">${diffsOpt(c.diff)}</select></label>
+          </div>
+          ${tri ? `<label class="coche"><input type="checkbox" data-f="tri" ${c.tri ? 'checked' : ''}> Circuit triphasé</label>` : ''}
+          <div class="info"><span>${esc(cableDe(doc, c))} · ${polesDe(doc, c)} ${c.calibre} A${cmax && c.calibre > cmax ? ` <b class="rouge">(max ${cmax} A)</b>` : ''}</span><span>${max ? `${n} / ${max} points` : `${doc.items.filter((i) => i.circuit === c.id).length} éléments`}</span></div>
+          ${max ? `<div class="jauge ${n > max ? 'trop' : ''}"><i style="width:${pct}%"></i></div>` : ''}
         </div>`;
       }).join('')}
-      <div class="ligne"><select id="nv-type" class="btn" aria-label="Type du nouveau circuit">${types}</select><button class="btn plein" id="nv-circuit">Ajouter un circuit</button></div>
-      <p style="margin-top:14px;font-size:12px">Contrôles indicatifs (nombre de points, sections et calibres usuels du logement selon la NF C 15-100). Ils ne remplacent ni la norme ni l\u2019avis d\u2019un électricien.</p>`;
+      <div class="ligne"><select id="nv-type" class="btn" aria-label="Type du nouveau circuit">${types('prises')}</select><button class="btn plein" id="nv-circuit">Ajouter un circuit</button></div>
+      <p class="note">Contrôles indicatifs d\u2019après le RGIE (Livre 1) : ils ne remplacent ni le texte officiel ni la visite de l\u2019organisme agréé.</p>`;
 
     v.querySelectorAll('.circuit').forEach((el) => {
       const c = circuit(el.dataset.c);
       el.addEventListener('click', (e) => {
-        if (e.target.closest('input, select, button')) return;
+        if (e.target.closest('input, select, button, label')) return;
         doc.actif = doc.actif === c.id ? null : c.id;
         commit(); rendreCircuits(); aide();
       });
-      el.querySelector('[data-f=nom]').addEventListener('change', (e) => { c.nom = e.target.value.trim() || c.nom; commit(); rendreItems(); rendrePanneaux(); });
-      el.querySelector('[data-f=desc]').addEventListener('change', (e) => { c.desc = e.target.value; commit(); rendreNomen(); rendreProps(); });
-      el.querySelector('[data-f=type]').addEventListener('change', (e) => { c.type = e.target.value; commit(); rendrePanneaux(); });
+      const on = (f, fn) => el.querySelector(`[data-f=${f}]`)?.addEventListener('change', (e) => { fn(e.target); commit(); rendreItems(); rendreLiens(); rendrePanneaux(); });
+      on('nom', (t) => { const n = t.value.trim().toUpperCase(); if (n && !doc.circuits.some((x) => x !== c && x.nom === n)) c.nom = n; });
+      on('desc', (t) => { c.desc = t.value; });
+      on('type', (t) => { c.type = t.value; const TC = TYPES_CIRCUIT[c.type]; c.section = TC.section; c.calibre = TC.calibre; });
+      on('section', (t) => { c.section = +t.value; const m = CALIBRE_MAX[c.section]; if (m && c.calibre > m) c.calibre = m; });
+      on('calibre', (t) => { c.calibre = +t.value; });
+      on('cable', (t) => { c.cable = t.value; });
+      on('diff', (t) => { c.diff = t.value || null; });
+      on('tri', (t) => { c.tri = t.checked; });
       el.querySelector('[data-f=suppr]').addEventListener('click', () => {
         doc.items.forEach((i) => { if (i.circuit === c.id) i.circuit = null; });
         doc.circuits = doc.circuits.filter((x) => x.id !== c.id);
@@ -655,17 +739,90 @@
       });
     });
     $('#nv-circuit').addEventListener('click', () => {
-      const type = $('#nv-type').value;
-      let k = doc.circuits.length + 1;
-      while (doc.circuits.some((c) => c.nom === 'C' + k)) k++;
       const used = new Set(doc.circuits.map((c) => c.couleur));
-      const couleur = COULEURS.find((x) => !used.has(x)) || COULEURS[k % COULEURS.length];
-      const c = { id: uid(), nom: 'C' + k, type, desc: '', couleur };
+      const c = nouveauCircuit(doc, $('#nv-type').value, COULEURS.find((x) => !used.has(x)) || COULEURS[doc.circuits.length % COULEURS.length]);
+      // Rattache le nouveau circuit au premier différentiel 30 mA qui a de la place.
+      const d = doc.tableau.diffs.find((x) => x.parent && +x.sens <= 30 && x.type !== 'B' && doc.circuits.filter((k) => k.diff === x.id).length < 8);
+      c.diff = d ? d.id : (tete(doc)?.id || null);
       doc.circuits.push(c);
       doc.actif = c.id;
       commit(); rendrePanneaux(); aide();
     });
   }
+
+  /* ---------- Tableau : alimentation, terre, différentiels, coordonnées ---------- */
+
+  function rendreTableau() {
+    const v = $('#v-tableau');
+    const T = doc.tableau;
+    const h = tete(doc);
+    v.innerHTML = `<h2>Tableau</h2>
+      <h4>Alimentation</h4>
+      <label class="champ"><span>Réseau</span><select data-t="reseau">${Object.entries(RESEAUX).map(([k, r]) => `<option value="${k}" ${k === T.reseau ? 'selected' : ''}>${esc(r.nom)}</option>`).join('')}</select></label>
+      <div class="grille2">
+        <label class="champ"><span>Disjoncteur général (A)</span><select data-t="general">${opts([25, 32, 40, 50, 63, 80, 100], T.general)}</select></label>
+        <label class="champ"><span>Compteur</span><input data-t="compteur" value="${esc(T.compteur || '')}"></label>
+      </div>
+      <h4>Prise de terre</h4>
+      <div class="grille2">
+        <label class="champ"><span>Résistance RE (Ω)</span><input data-t="re" type="number" min="0" step="0.1" value="${T.re ?? ''}"></label>
+        <label class="champ"><span>Conducteur de terre</span><select data-t="terreSection">${opts([6, 10, 16, 25, 35], T.terreSection, (x) => x + ' mm² Cu')}</select></label>
+      </div>
+      <label class="champ"><span>Électrode</span><select data-t="electrode">${opts(['Boucle de terre', 'Piquet(s) de terre', 'Ruban de terre', 'Autre'], T.electrode)}</select></label>
+      <p class="note">RE ≤ 30 Ω : 8 circuits au plus par différentiel 30 mA. RE > 30 Ω : au moins deux différentiels 30 mA et 16 socles au plus par différentiel.</p>
+
+      <h4>Différentiels</h4>
+      <div class="ligne" style="margin-bottom:10px"><button class="btn plein" id="t-auto">Répartir automatiquement</button><button class="btn" id="t-ajout">Ajouter un différentiel</button></div>
+      ${T.diffs.map((d) => {
+        const n = doc.circuits.filter((c) => c.diff === d.id);
+        return `<div class="circuit" data-d="${d.id}">
+          <div class="tete2"><input data-f="nom" value="${esc(d.nom)}" aria-label="Nom du différentiel"><button class="x" data-f="suppr" title="Supprimer" aria-label="Supprimer le différentiel">×</button></div>
+          <div class="grille2">
+            <label><span>Sensibilité</span><select data-f="sens">${opts([30, 100, 300, 500], d.sens, (x) => x + ' mA')}</select></label>
+            <label><span>Type</span><select data-f="type">${opts(['A', 'F', 'B', 'A+6mA', 'AC'], d.type, (x) => x === 'A+6mA' ? 'A + détection 6 mA DC' : x === 'AC' ? 'AC (plus admis)' : 'Type ' + x)}</select></label>
+            <label><span>Calibre</span><select data-f="calibre">${opts([25, 40, 63, 80, 100], d.calibre, (x) => x + ' A')}</select></label>
+            <label><span>Position</span><select data-f="parent"><option value="" ${!d.parent ? 'selected' : ''}>Tête d\u2019installation</option>${h && h.id !== d.id ? `<option value="${h.id}" ${d.parent === h.id ? 'selected' : ''}>Sous le différentiel général</option>` : ''}</select></label>
+          </div>
+          <div class="info"><span>${!d.parent ? (T.diffs.some((x) => x.parent === d.id) ? 'En amont de : ' + T.diffs.filter((x) => x.parent === d.id).map((x) => esc(x.nom)).join(', ') : '') + (n.length ? ' · circuits ' + n.map((c) => esc(c.nom)).join(', ') : '') : n.length ? 'Circuits ' + n.map((c) => esc(c.nom)).join(', ') : 'Aucun circuit'}</span></div>
+        </div>`;
+      }).join('')}
+      <p class="note">« Répartir automatiquement » remplace les différentiels : différentiel général 300 mA type A, puis des 30 mA type A (éclairage et prises répartis sur plusieurs), et un 30 mA type B propre à chaque borne VE. Ctrl+Z pour revenir en arrière.</p>
+
+      <h4>Coordonnées (cartouche)</h4>
+      <label class="champ"><span>Adresse de l\u2019installation</span><input data-t="adresse" value="${esc(T.adresse || '')}"></label>
+      <label class="champ"><span>Propriétaire</span><input data-t="proprietaire" value="${esc(T.proprietaire || '')}"></label>
+      <label class="champ"><span>Installateur (nom, adresse, téléphone)</span><input data-t="installateur" value="${esc(T.installateur || '')}"></label>`;
+
+    v.querySelectorAll('[data-t]').forEach((el) => el.addEventListener('change', () => {
+      const k = el.dataset.t;
+      T[k] = ['general', 're', 'terreSection'].includes(k) ? (el.value === '' ? '' : +el.value) : el.value;
+      commit(); rendrePanneaux();
+    }));
+    v.querySelectorAll('[data-d]').forEach((el) => {
+      const d = T.diffs.find((x) => x.id === el.dataset.d);
+      el.querySelectorAll('[data-f]').forEach((f) => f.addEventListener(f.tagName === 'BUTTON' ? 'click' : 'change', () => {
+        const k = f.dataset.f;
+        if (k === 'suppr') {
+          T.diffs = T.diffs.filter((x) => x.id !== d.id);
+          T.diffs.forEach((x) => { if (x.parent === d.id) x.parent = null; });
+          doc.circuits.forEach((c) => { if (c.diff === d.id) c.diff = null; });
+        } else if (k === 'parent') {
+          d.parent = f.value || null;
+          if (!d.parent) T.diffs.forEach((x) => { if (x !== d && !x.parent) x.parent = d.id; });
+          T.diffs.forEach((x) => { if (x.parent && x.parent !== (tete(doc)?.id)) x.parent = tete(doc)?.id || null; });
+        } else d[k] = ['sens', 'calibre'].includes(k) ? +f.value : f.value;
+        commit(); rendrePanneaux();
+      }));
+    });
+    $('#t-auto').addEventListener('click', () => { repartir(doc); commit(); rendrePanneaux(); toast('Différentiels répartis (Ctrl+Z pour annuler)'); });
+    $('#t-ajout').addEventListener('click', () => {
+      const h2 = tete(doc);
+      T.diffs.push({ id: uid(), nom: h2 ? `Différentiel ${T.diffs.length}` : 'Différentiel général', sens: h2 ? 30 : 300, type: 'A', calibre: 40, parent: h2 ? h2.id : null });
+      commit(); rendrePanneaux();
+    });
+  }
+
+  /* ---------- Matériel ---------- */
 
   function lignesNomen() {
     const par = {};
@@ -677,34 +834,82 @@
     return Object.entries(par).sort((a, b) => a[1].S.cat.localeCompare(b[1].S.cat) || a[1].S.nom.localeCompare(b[1].S.nom));
   }
 
+  function protections() {
+    const T = doc.tableau, R = RESEAUX[T.reseau] || RESEAUX['1N230'];
+    const m = new Map();
+    const add = (k) => m.set(k, (m.get(k) || 0) + 1);
+    add(`Disjoncteur général ${R.poles} ${T.general} A`);
+    for (const d of T.diffs) add(`Interrupteur différentiel ${R.poles} ${d.calibre} A ${d.sens} mA type ${d.type === 'A+6mA' ? 'A + 6 mA DC' : d.type}`);
+    for (const c of doc.circuits) add(`Disjoncteur ${polesDe(doc, c)} ${c.calibre} A courbe C`);
+    return [...m.entries()];
+  }
+
   function rendreNomen() {
     const v = $('#v-nomen');
     const lignes = lignesNomen();
     const L = doc.murs.reduce((s, m) => s + longueur(m), 0);
-    v.innerHTML = `<h2>Nomenclature</h2>
+    const cab = new Map();
+    for (const c of doc.circuits) { const k = cableDe(doc, c); cab.set(k, [...(cab.get(k) || []), c.nom]); }
+    v.innerHTML = `<h2>Matériel</h2>
+      <h4>Tableau</h4>
+      <table><thead><tr><th>Appareil</th><th class="n">Qté</th></tr></thead><tbody>
+      ${protections().map(([k, n]) => `<tr><td>${esc(k)}</td><td class="n">${n}</td></tr>`).join('')}
+      </tbody></table>
+      <h4>Câbles</h4>
+      <table><thead><tr><th>Câble</th><th>Circuits</th></tr></thead><tbody>
+      ${[...cab.entries()].map(([k, l]) => `<tr><td>${esc(k)}</td><td>${l.map(esc).join(', ')}</td></tr>`).join('') || '<tr><td colspan="2">Aucun circuit.</td></tr>'}
+      </tbody></table>
+      <h4>Équipements posés</h4>
       <table><thead><tr><th>Équipement</th><th>Famille</th><th class="n">Qté</th></tr></thead><tbody>
       ${lignes.map(([, o]) => `<tr><td>${esc(o.S.nom)}</td><td>${esc(o.S.cat)}</td><td class="n">${o.n}</td></tr>`).join('') || '<tr><td colspan="3">Aucun équipement.</td></tr>'}
       </tbody></table>
-      <h4>Tableau de répartition</h4>
-      <table><thead><tr><th>Circuit</th><th>Section</th><th>Protection</th><th class="n">Points</th></tr></thead><tbody>
-      ${doc.circuits.map((c) => { const { n, T } = compte(c); return `<tr><td><span class="pastille" style="display:inline-block;vertical-align:-2px;width:10px;height:10px;background:${c.couleur}"></span> ${esc(c.nom)} — ${esc(c.desc || T.nom)}</td><td>${T.section}</td><td>${T.protection}</td><td class="n">${n}</td></tr>`; }).join('') || '<tr><td colspan="4">Aucun circuit.</td></tr>'}
-      </tbody></table>
       <p style="margin-top:12px">Murs : ${metres(L)} au total · ${doc.liens.length} liaison${doc.liens.length > 1 ? 's' : ''} commande → point.</p>
       <div class="ligne"><button class="btn" id="csv-copier">Copier (CSV)</button><button class="btn" id="csv-dl">Télécharger (CSV)</button></div>`;
-    $('#csv-copier').addEventListener('click', () => copier(csv(), 'Nomenclature copiée'));
+    $('#csv-copier').addEventListener('click', () => copier(csv(), 'Liste copiée'));
     $('#csv-dl').addEventListener('click', () => telecharger(nomFichier('csv'), new Blob(['\ufeff' + csv()], { type: 'text/csv' })));
   }
 
   function csv() {
     const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
-    const l = [['Équipement', 'Famille', 'Quantité'].map(q).join(';')];
+    const l = [['Tableau', 'Quantité'].map(q).join(';')];
+    for (const [k, n] of protections()) l.push([k, n].map(q).join(';'));
+    l.push('', ['Équipement', 'Famille', 'Quantité'].map(q).join(';'));
     for (const [, o] of lignesNomen()) l.push([o.S.nom, o.S.cat, o.n].map(q).join(';'));
-    l.push('', ['Circuit', 'Description', 'Section', 'Protection', 'Points'].map(q).join(';'));
-    for (const c of doc.circuits) { const { n, T } = compte(c); l.push([c.nom, c.desc || T.nom, T.section, T.protection, n].map(q).join(';')); }
+    l.push('', ['Circuit', 'Description', 'Câble', 'Disjoncteur', 'Différentiel'].map(q).join(';'));
+    for (const c of doc.circuits) { const d = diffDe(doc, c); l.push([c.nom, c.desc || TYPES_CIRCUIT[c.type].nom, cableDe(doc, c), `${polesDe(doc, c)} ${c.calibre} A`, d ? `${d.nom} ${d.sens} mA type ${d.type}` : ''].map(q).join(';')); }
     return l.join('\r\n');
   }
 
-  function rendrePanneaux() { rendreProps(); rendreCircuits(); rendreNomen(); aide(); }
+  /* ---------- Vue unifilaire ---------- */
+
+  function rendreUni() {
+    if (mode !== 'uni') return;
+    const { w, h, texte } = schemaUnifilaire(doc, numerotation(doc));
+    const box = $('#uni');
+    box.innerHTML = texte;
+    const s = box.querySelector('svg');
+    s.setAttribute('width', Math.round(w * uniZoom));
+    s.setAttribute('height', Math.round(h * uniZoom));
+  }
+
+  function setMode(m) {
+    mode = m;
+    document.body.classList.toggle('mode-uni', m === 'uni');
+    document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
+    $('#uni').hidden = m !== 'uni';
+    if (m === 'uni') { setOutil('select'); rendreUni(); ajusterUni(); } else appliquerVue();
+  }
+
+  function ajusterUni() {
+    const box = $('#uni');
+    const s = box.querySelector('svg');
+    if (!s) return;
+    const w = +s.getAttribute('viewBox').split(' ')[2];
+    uniZoom = Math.min(1.4, Math.max(0.6, (box.clientWidth - 24) / w));
+    rendreUni();
+  }
+
+  function rendrePanneaux() { rendreProps(); rendreCircuits(); rendreTableau(); rendreNomen(); rendreUni(); aide(); }
 
   /* ---------- Fichiers et export ---------- */
 
@@ -747,12 +952,11 @@
     const legende = doc.circuits.map((c, i) => {
       const T = TYPES_CIRCUIT[c.type];
       const lx = x + 20 + (i % nCol) * colW, ly = y + hPlan + 90 + Math.floor(i / nCol) * 26;
-      const cal = T.section === T.protection ? T.section : `${T.section}, ${T.protection}`;
-      return `<circle cx="${lx + 6}" cy="${ly}" r="6" fill="${c.couleur}"/><text x="${lx + 18}" y="${ly}" class="leg" dominant-baseline="central">${esc(c.nom)} — ${esc(c.desc || T.nom)} (${cal})</text>`;
+      return `<circle cx="${lx + 6}" cy="${ly}" r="6" fill="${c.couleur}"/><text x="${lx + 18}" y="${ly}" class="leg" dominant-baseline="central">${esc(c.nom)} — ${esc(c.desc || T.nom)} (${esc(cableDe(doc, c))}, ${c.calibre} A)</text>`;
     }).join('');
     const yc = y + hPlan;
     const cart = `<line x1="${x}" y1="${yc}" x2="${x + w}" y2="${yc}" stroke="#10223a" stroke-width="2"/>
-      <text x="${x + 20}" y="${yc + 32}" class="titre">${esc(doc.titre || 'Plan électrique')}</text>
+      <text x="${x + 20}" y="${yc + 32}" class="titre">Plan de position — ${esc(doc.titre || '')}</text>
       <text x="${x + w - 20}" y="${yc + 32}" class="leg" text-anchor="end">${date} · eleCAD</text>
       <g transform="translate(${x + w - 120} ${yc + 46})"><rect width="50" height="8" fill="#10223a"/><rect x="50" width="50" height="8" fill="none" stroke="#10223a"/><text x="50" y="22" class="leg" text-anchor="middle">1 m</text></g>
       ${legende}`;
@@ -769,8 +973,10 @@
     return { w, h, texte: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${Math.round(w)}" height="${Math.round(h)}">${style}<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#ffffff"/>${corps}${cart}</svg>` };
   }
 
+  function vueExport() { return mode === 'uni' ? schemaUnifilaire(doc, numerotation(doc)) : svgExport(); }
+
   function exporterPNG() {
-    const { w, h, texte } = svgExport();
+    const { w, h, texte } = vueExport();
     const k = Math.min(3, 3000 / Math.max(w, h)) * 1.5;
     const img = new Image();
     const url = URL.createObjectURL(new Blob([texte], { type: 'image/svg+xml' }));
@@ -781,7 +987,7 @@
       g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
       g.drawImage(img, 0, 0, cv.width, cv.height);
       URL.revokeObjectURL(url);
-      cv.toBlob((b) => b ? telecharger(nomFichier('png'), b) : toast('Export PNG impossible.'), 'image/png');
+      cv.toBlob((b) => b ? telecharger(nomFichier(mode === 'uni' ? 'unifilaire.png' : 'png'), b) : toast('Export PNG impossible.'), 'image/png');
     };
     img.onerror = () => toast('Export PNG impossible.');
     img.src = url;
@@ -815,11 +1021,11 @@
     if (outil === 'mur') { clicMur(p, e.shiftKey); return; }
     if (outil === 'pose') { poser(poseType, p, e.altKey); return; }
     if (outil === 'lien') { clicLien(cible); return; }
-    if (e.target.dataset.h && sel?.k === 'mur') { drag = { mode: 'poignee', id: sel.id, h: e.target.dataset.h, moved: false }; return; }
+    if (e.target.dataset.h && sel?.k === 'mur') { const h = e.target.dataset.h; drag = { mode: 'poignee', id: sel.id, h, moved: false, ctx: e.altKey ? null : preparerMur(mur(sel.id), h === '1' ? 'debut' : 'fin') }; return; }
     if (cible) {
       sel = { k: cible.dataset.k, id: cible.dataset.id };
       if (sel.k === 'item') { const it = item(sel.id); drag = { mode: 'item', id: it.id, dx: p.x - it.x, dy: p.y - it.y, moved: false }; }
-      else if (sel.k === 'mur') { const m = mur(sel.id); drag = { mode: 'mur', id: m.id, p0: p, o: { ...m }, moved: false }; }
+      else if (sel.k === 'mur') { const m = mur(sel.id); drag = { mode: 'mur', id: m.id, p0: p, o: { ...m }, moved: false, ctx: e.altKey ? null : preparerMur(m, 'tout') }; }
       rendreSel(); rendreProps();
       return;
     }
@@ -847,15 +1053,17 @@
         let dx = p.x - drag.p0.x, dy = p.y - drag.p0.y;
         if (coche('aimant')) { dx = r10(dx); dy = r10(dy); }
         Object.assign(m, { x1: drag.o.x1 + dx, y1: drag.o.y1 + dy, x2: drag.o.x2 + dx, y2: drag.o.y2 + dy });
+        if (drag.ctx) appliquerMur(drag.ctx);
         drag.moved = true;
-        rendreMurs(); rendreSel();
+        rendreMurs(); rendreItems(); rendreLiens(); rendreSel();
       } else if (drag.mode === 'poignee') {
         const m = mur(drag.id);
         const autre = drag.h === '1' ? { x: m.x2, y: m.y2 } : { x: m.x1, y: m.y1 };
         const q = pointMur(p, e.shiftKey, autre, m.id);
         if (drag.h === '1') { m.x1 = q.x; m.y1 = q.y; } else { m.x2 = q.x; m.y2 = q.y; }
+        if (drag.ctx) appliquerMur(drag.ctx);
         drag.moved = true;
-        rendreMurs(); rendreSel();
+        rendreMurs(); rendreItems(); rendreLiens(); rendreSel();
       }
       return;
     }
@@ -900,6 +1108,7 @@
     if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
     const k = e.key.toLowerCase();
     const mod = e.ctrlKey || e.metaKey;
+    if (mode === 'uni' && !mod) return;
     if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? refaire() : defaire(); }
     else if (mod && k === 'y') { e.preventDefault(); refaire(); }
     else if (mod && k === 'd') { e.preventDefault(); dupliquer(); }
@@ -932,10 +1141,13 @@
   document.querySelectorAll('[data-onglet]').forEach((b) => b.addEventListener('click', () => montrerOnglet(b.dataset.onglet)));
   $('#annuler').addEventListener('click', defaire);
   $('#retablir').addEventListener('click', refaire);
-  $('#ajuster').addEventListener('click', ajuster);
-  $('#zoom-plus').addEventListener('click', () => zoomer(1 / 1.25));
-  $('#zoom-moins').addEventListener('click', () => zoomer(1.25));
+  const zoomUni = (f) => { uniZoom = Math.min(3, Math.max(0.2, uniZoom * f)); rendreUni(); };
+  $('#ajuster').addEventListener('click', () => (mode === 'uni' ? ajusterUni() : ajuster()));
+  $('#zoom-plus').addEventListener('click', () => (mode === 'uni' ? zoomUni(1.25) : zoomer(1 / 1.25)));
+  $('#zoom-moins').addEventListener('click', () => (mode === 'uni' ? zoomUni(0.8) : zoomer(1.25)));
+  document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   for (const id of ['cotes', 'reperes']) $('#' + id).addEventListener('change', () => { rendreCotes(); rendreItems(); });
+  $('#titre').addEventListener('change', () => rendreUni());
   $('#titre').addEventListener('input', (e) => { doc.titre = e.target.value; });
   $('#titre').addEventListener('change', () => { commit(); rendreProps(); });
 
@@ -944,7 +1156,7 @@
   $('#exemple').addEventListener('click', () => { fermerMenu(); charger(exemple()); });
   $('#enregistrer').addEventListener('click', () => { fermerMenu(); telecharger(nomFichier('json'), new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' })); });
   $('#copier-json').addEventListener('click', () => { fermerMenu(); copier(JSON.stringify(doc), 'Plan copié dans le presse-papiers'); });
-  $('#exp-svg').addEventListener('click', () => { fermerMenu(); telecharger(nomFichier('svg'), new Blob([svgExport().texte], { type: 'image/svg+xml' })); });
+  $('#exp-svg').addEventListener('click', () => { fermerMenu(); telecharger(nomFichier(mode === 'uni' ? 'unifilaire.svg' : 'svg'), new Blob([vueExport().texte], { type: 'image/svg+xml' })); });
   $('#exp-png').addEventListener('click', () => { fermerMenu(); exporterPNG(); });
   $('#imprimer').addEventListener('click', () => { fermerMenu(); try { window.print(); } catch (e) { toast('Impression indisponible ici.'); } });
   $('#ouvrir').addEventListener('change', async (e) => {
@@ -965,7 +1177,7 @@
   construirePalette();
   let initial = null;
   try { const s = localStorage.getItem(CLE); if (s) initial = JSON.parse(s); } catch (e) { /* rien */ }
-  doc = Object.assign(vide(), initial || exemple());
+  doc = migrer(Object.assign(vide(), initial || exemple()));
   commit();
   toutRendre();
   setOutil('select');

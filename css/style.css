@@ -141,3 +141,30 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   .zone { height: 100vh; }
   #fond { display: none; }
 }
+
+/* Vue unifilaire et compléments RGIE */
+.uni { position: absolute; inset: 0; overflow: auto; background: light-dark(#eef3f7, #0b1726); padding: 12px; }
+.uni svg { display: block; background: #fff; box-shadow: 0 4px 18px #0002; }
+body.mode-uni .palette, body.mode-uni .outils-plan, body.mode-uni #plan, body.mode-uni .aide, body.mode-uni .etat { display: none !important; }
+body.mode-uni .atelier { grid-template-columns: minmax(0, 1fr) 310px; }
+.vues button[aria-pressed=true] { background: #fff; color: var(--band); font-weight: 600; }
+.alerte.err { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.alerte.info { border-color: var(--sky); background: color-mix(in srgb, var(--sky) 10%, transparent); }
+.grille2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; }
+.grille2 label { display: grid; gap: 2px; }
+.grille2 label > span { font-size: 11px; color: var(--muted); }
+.grille2 select, .grille2 input, .tete2 input { width: 100%; border: 1px solid var(--line); background: var(--paper); border-radius: 7px; padding: 6px 7px; font-size: 14px; min-height: 36px; }
+.tete2 { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.coche { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.rouge { color: var(--bad); }
+.note { font-size: 12px; margin-top: 10px !important; }
+.onglets button { font-size: 13px; }
+@media (max-width: 900px) {
+  body.mode-uni .atelier { grid-template-columns: minmax(0, 1fr); grid-template-rows: 70vh auto; }
+}
+@media print {
+  .uni { position: static; overflow: visible; padding: 0; background: none; }
+  .uni svg { box-shadow: none; width: 100%; height: auto; }
+  body.mode-uni .zone { height: auto; }
+}
+@media (max-width: 900px) { .grille2 select, .grille2 input, .tete2 input { font-size: 16px; } }

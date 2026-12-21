@@ -3,6 +3,7 @@
 // Pour les équipements muraux, le « dos » du symbole (côté mur) est vers +y.
 
 const TRAIT = 'fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"';
+const TRAIT_FIN = TRAIT.replace('2.2', '1.6');
 
 function txt(t, y = 0, s = 11) {
   return `<text x="0" y="${y}" font-size="${s}" text-anchor="middle" dominant-baseline="central" fill="currentColor" stroke="none" font-family="Inter, Arial, sans-serif" font-weight="600">${t}</text>`;
@@ -28,7 +29,7 @@ const SYMBOLES = {
     draw: (it) => {
       const L = it.w || 80, t = it.t || 20;
       return `<rect x="${-L / 2}" y="${-t / 2 - 1}" width="${L}" height="${t + 2}" fill="var(--paper)" stroke="none"/>` +
-        `<path ${TRAIT} stroke-width="1.6" d="M${-L / 2},${-t / 2} V${-t / 2 - L} A${L},${L} 0 0 1 ${L / 2},${-t / 2}"/>` +
+        `<path ${TRAIT_FIN} d="M${-L / 2},${-t / 2} V${-t / 2 - L} A${L},${L} 0 0 1 ${L / 2},${-t / 2}"/>` +
         `<path fill="none" stroke="currentColor" stroke-width="1.6" d="M${-L / 2},${-t / 2} V${t / 2} M${L / 2},${-t / 2} V${t / 2}"/>`;
     },
   },
@@ -79,17 +80,17 @@ const SYMBOLES = {
   prise: { nom: 'Prise 16 A', cat: 'Prises', kind: 'prise', mural: true, draw: () => prise() },
   prise2: { nom: 'Prise double', cat: 'Prises', kind: 'prise', mural: true, draw: () => prise('', true) },
   prisecom: { nom: 'Prise commandée', cat: 'Prises', kind: 'prise', mural: true,
-    draw: () => prise() + `<path ${TRAIT} stroke-width="1.6" d="M14,-12 L20,-18"/>` },
+    draw: () => prise() + `<path ${TRAIT_FIN} d="M14,-12 L20,-18"/>` },
   usb: { nom: 'Prise + USB', cat: 'Prises', kind: 'prise', mural: true, draw: () => prise('USB') },
 
   // Circuits spécialisés
-  cuisson: { nom: 'Plaque de cuisson 32 A', cat: 'Spécialisés', kind: 'cuisson', mural: true, draw: () => prise('32A') },
+  cuisson: { nom: 'Taque de cuisson', cat: 'Spécialisés', kind: 'cuisson', mural: true, draw: () => prise('TC') },
   four: { nom: 'Four', cat: 'Spécialisés', kind: 'specialise', mural: true, draw: () => prise('F') },
   lavelinge: { nom: 'Lave-linge', cat: 'Spécialisés', kind: 'specialise', mural: true, draw: () => prise('LL') },
   lavevaisselle: { nom: 'Lave-vaisselle', cat: 'Spécialisés', kind: 'specialise', mural: true, draw: () => prise('LV') },
   sechelinge: { nom: 'Sèche-linge', cat: 'Spécialisés', kind: 'specialise', mural: true, draw: () => prise('SL') },
-  congelateur: { nom: 'Congélateur', cat: 'Spécialisés', kind: 'specialise', mural: true, draw: () => prise('CG') },
-  chauffeeau: { nom: 'Chauffe-eau', cat: 'Spécialisés', kind: 'chauffeeau',
+  congelateur: { nom: 'Congélateur', cat: 'Spécialisés', kind: 'prise', mural: true, draw: () => prise('CG') },
+  chauffeeau: { nom: 'Boiler (chauffe-eau)', cat: 'Spécialisés', kind: 'chauffeeau',
     draw: () => `<circle r="14" ${TRAIT}/>` + txt('CE', 0, 11) },
   irve: { nom: 'Borne de recharge VE', cat: 'Spécialisés', kind: 'irve', mural: true,
     draw: () => `<rect x="-16" y="-10" width="32" height="24" ${TRAIT}/>` + txt('IRVE', 2, 8) },
@@ -106,9 +107,9 @@ const SYMBOLES = {
 
   // Chauffage & ventilation
   radiateur: { nom: 'Radiateur', cat: 'Chauffage & ventilation', kind: 'chauffage', mural: true,
-    draw: () => `<rect x="-20" y="2" width="40" height="14" ${TRAIT}/><path ${TRAIT} stroke-width="1.6" d="M-16,9 L-12,4 L-8,14 L-4,4 L0,14 L4,4 L8,14 L12,4 L16,9"/>` },
+    draw: () => `<rect x="-20" y="2" width="40" height="14" ${TRAIT}/><path ${TRAIT_FIN} d="M-16,9 L-12,4 L-8,14 L-4,4 L0,14 L4,4 L8,14 L12,4 L16,9"/>` },
   seche: { nom: 'Sèche-serviettes', cat: 'Chauffage & ventilation', kind: 'chauffage', mural: true,
-    draw: () => `<rect x="-14" y="-12" width="28" height="28" ${TRAIT}/><path ${TRAIT} stroke-width="1.6" d="M-14,-5 H14 M-14,2 H14 M-14,9 H14"/>` },
+    draw: () => `<rect x="-14" y="-12" width="28" height="28" ${TRAIT}/><path ${TRAIT_FIN} d="M-14,-5 H14 M-14,2 H14 M-14,9 H14"/>` },
   vmc: { nom: 'VMC (bouche)', cat: 'Chauffage & ventilation', kind: 'vmc',
     draw: () => `<circle r="13" ${TRAIT}/>` + txt('VMC', 0, 8) },
   thermostat: { nom: 'Thermostat', cat: 'Chauffage & ventilation', kind: 'commande', mural: true,
@@ -129,24 +130,36 @@ const SYMBOLES = {
     draw: () => `<rect x="-8" y="-8" width="16" height="16" ${TRAIT}/><path ${TRAIT} d="M-8,-8 L8,8"/>` },
 };
 
-// Types de circuits — valeurs usuelles de la NF C 15-100 (logement).
-// max : nombre maximal de points comptés (null = pas de limite contrôlée ici).
+// Types de circuits — valeurs usuelles du RGIE (Livre 1) pour une habitation.
+// section en mm², calibre = disjoncteur proposé par défaut (modifiable).
+// max : nombre maximal de points (socles, appareils fixes, groupes de luminaires) ;
+// null = pas de plafond contrôlé.
 const TYPES_CIRCUIT = {
-  eclairage: { nom: 'Éclairage', section: '1,5 mm²', protection: '16 A', max: 8, compte: ['lumiere'], accepte: ['lumiere', 'commande'] },
-  prises16: { nom: 'Prises 16 A', section: '1,5 mm²', protection: '16 A', max: 8, compte: ['prise'], accepte: ['prise'] },
-  prises20: { nom: 'Prises 20 A', section: '2,5 mm²', protection: '20 A', max: 12, compte: ['prise'], accepte: ['prise'] },
-  specialise: { nom: 'Circuit spécialisé', section: '2,5 mm²', protection: '20 A', max: 1, compte: ['specialise'], accepte: ['specialise'] },
-  cuisson: { nom: 'Cuisson', section: '6 mm²', protection: '32 A', max: 1, compte: ['cuisson'], accepte: ['cuisson'] },
-  volets: { nom: 'Volets roulants', section: '1,5 mm²', protection: '16 A', max: null, accepte: ['volet', 'commande'] },
-  chauffage: { nom: 'Chauffage', section: 'selon puissance', protection: 'selon puissance', max: null, accepte: ['chauffage', 'commande'] },
-  chauffeeau: { nom: 'Chauffe-eau', section: '2,5 mm²', protection: '20 A', max: 1, compte: ['chauffeeau'], accepte: ['chauffeeau'] },
-  vmc: { nom: 'VMC', section: '1,5 mm²', protection: '2 A', max: 1, compte: ['vmc'], accepte: ['vmc', 'commande'] },
-  irve: { nom: 'Borne VE', section: 'selon puissance', protection: 'selon puissance', max: 1, compte: ['irve'], accepte: ['irve'] },
-  autre: { nom: 'Autre', section: '—', protection: '—', max: null, accepte: null },
+  eclairage: { nom: 'Éclairage', section: 1.5, calibre: 16, max: null, accepte: ['lumiere', 'commande'] },
+  prises: { nom: 'Prises', section: 2.5, calibre: 20, max: 8, accepte: ['prise', 'commande'] },
+  mixte: { nom: 'Mixte (prises + éclairage)', section: 2.5, calibre: 20, max: 8, accepte: ['prise', 'lumiere', 'commande', 'volet', 'vmc', 'chauffage'] },
+  dedie: { nom: 'Circuit dédié (appareil)', section: 2.5, calibre: 20, max: 1, accepte: ['specialise', 'chauffeeau'] },
+  cuisson: { nom: 'Taque / cuisinière', section: 6, calibre: 32, max: 1, accepte: ['cuisson'] },
+  chauffage: { nom: 'Chauffage électrique', section: 2.5, calibre: 20, max: null, accepte: ['chauffage', 'commande'] },
+  chauffeeau: { nom: 'Boiler (chauffe-eau)', section: 2.5, calibre: 20, max: 1, accepte: ['chauffeeau'] },
+  volets: { nom: 'Volets / stores', section: 1.5, calibre: 16, max: null, accepte: ['volet', 'commande'] },
+  vmc: { nom: 'Ventilation', section: 1.5, calibre: 16, max: null, accepte: ['vmc', 'commande'] },
+  irve: { nom: 'Borne de recharge VE', section: 6, calibre: 32, max: 1, accepte: ['irve'] },
+  autre: { nom: 'Autre', section: 2.5, calibre: 20, max: null, accepte: null },
 };
 
-// Équipements qui n'ont pas besoin d'être raccordés à un circuit du tableau.
+// RGIE Livre 1, tableau 4.11 : calibre maximal du disjoncteur selon la section (cuivre, domestique).
+const CALIBRE_MAX = { 1.5: 16, 2.5: 20, 4: 25, 6: 40, 10: 63, 16: 80, 25: 100, 35: 125 };
+const SECTIONS = [1.5, 2.5, 4, 6, 10, 16, 25, 35];
+const CALIBRES = [2, 6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125];
+
+// Équipements qui ne se raccordent pas à un circuit du tableau.
 const SANS_CIRCUIT = ['archi', 'texte', 'reseau', 'tableau', 'divers', 'securite'];
+
+// Appareils qui doivent avoir leur propre circuit (RGIE 5.2.1.2).
+const DEDIES = ['lavelinge', 'lavevaisselle', 'sechelinge', 'four', 'cuisson'];
+// Appareils fixes : comptent pour 1 point et peuvent être placés directement après le différentiel de tête.
+const FIXES = ['cuisson', 'chauffage', 'chauffeeau', 'vmc', 'irve', 'volet']; // kinds ; le four est traité à part
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

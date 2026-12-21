@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>eleCAD — plans électriques</title>
-<meta name="claude:search" content="Application de dessin de plans électriques de logement : on trace les murs, on pose portes, fenêtres, prises, interrupteurs, points lumineux et tableau, puis on répartit les équipements en circuits. Elle contrôle le nombre de points par circuit selon les règles usuelles de la NF C 15-100 et produit la nomenclature. Interface façon logiciel de DAO, plan sur grille bleue.">
+<meta name="claude:search" content="Application de dessin de plans électriques de logement : on trace les murs, on pose portes, fenêtres, prises, interrupteurs, points lumineux et tableau, puis on répartit les équipements en circuits. Elle génère le schéma unifilaire et le plan de position avec les repères de circuits, contrôle les règles du RGIE belge et produit la liste du matériel. Interface façon logiciel de DAO, plan sur grille bleue.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@600;700&display=swap" rel="stylesheet">
@@ -14,12 +14,16 @@
 <header class="barre">
   <div class="marque"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="currentColor"/></svg><b>eleCAD</b></div>
   <input id="titre" class="titre" aria-label="Titre du plan" value="Mon plan">
-  <div class="groupe" role="toolbar" aria-label="Outils">
+  <div class="groupe vues" role="group" aria-label="Vue">
+    <button data-mode="plan" aria-pressed="true">Plan de position</button>
+    <button data-mode="uni" aria-pressed="false">Schéma unifilaire</button>
+  </div>
+  <div class="groupe outils-plan" role="toolbar" aria-label="Outils">
     <button data-outil="select" title="Sélection (V)">Sélection</button>
     <button data-outil="mur" title="Tracer des murs (M)">Mur</button>
     <button data-outil="lien" title="Relier une commande à un point (L)">Liaison</button>
   </div>
-  <label class="opt" title="Épaisseur des nouveaux murs">Ép.
+  <label class="opt outils-plan" title="Épaisseur des nouveaux murs">Ép.
     <select id="epaisseur">
       <option value="7">7 cm</option>
       <option value="10">10 cm</option>
@@ -34,7 +38,7 @@
     <button id="zoom-plus" title="Zoom avant (+)" aria-label="Zoom avant">+</button>
     <button id="ajuster" title="Ajuster la vue (F)">Ajuster</button>
   </div>
-  <div class="groupe bascules">
+  <div class="groupe bascules outils-plan">
     <label><input type="checkbox" id="aimant" checked> Grille</label>
     <label><input type="checkbox" id="cotes" checked> Cotes</label>
     <label><input type="checkbox" id="reperes" checked> Repères</label>
@@ -46,8 +50,8 @@
       <button id="exemple">Charger l'exemple</button>
       <label class="bouton">Ouvrir (.json)<input type="file" id="ouvrir" accept=".json,application/json" hidden></label>
       <button id="enregistrer">Enregistrer (.json)</button>
-      <button id="exp-svg">Exporter en SVG</button>
-      <button id="exp-png">Exporter en PNG</button>
+      <button id="exp-svg">Exporter la vue en SVG</button>
+      <button id="exp-png">Exporter la vue en PNG</button>
       <button id="copier-json">Copier le plan (JSON)</button>
       <button id="imprimer">Imprimer</button>
     </div>
@@ -76,6 +80,7 @@
       <g id="c-sel"></g>
       <g id="c-apercu"></g>
     </svg>
+    <div id="uni" class="uni" hidden></div>
     <div class="aide" id="aide"></div>
     <div class="etat" id="etat"></div>
   </section>
@@ -84,10 +89,12 @@
     <nav class="onglets" role="tablist">
       <button role="tab" data-onglet="props" aria-selected="true">Propriétés</button>
       <button role="tab" data-onglet="circuits">Circuits</button>
-      <button role="tab" data-onglet="nomen">Nomenclature</button>
+      <button role="tab" data-onglet="tableau">Tableau</button>
+      <button role="tab" data-onglet="nomen">Matériel</button>
     </nav>
     <div class="vue" id="v-props"></div>
     <div class="vue" id="v-circuits" hidden></div>
+    <div class="vue" id="v-tableau" hidden></div>
     <div class="vue" id="v-nomen" hidden></div>
   </aside>
 </main>
@@ -95,6 +102,8 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="js/symboles.js"></script>
+<script src="js/rgie.js"></script>
+<script src="js/unifilaire.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
