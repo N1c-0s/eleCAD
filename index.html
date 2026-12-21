@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>eleCAD — plans électriques</title>
+<meta name="claude:search" content="Application de dessin de plans électriques de logement : on trace les murs, on pose portes, fenêtres, prises, interrupteurs, points lumineux et tableau, puis on répartit les équipements en circuits. Elle contrôle le nombre de points par circuit selon les règles usuelles de la NF C 15-100 et produit la nomenclature. Interface façon logiciel de DAO, plan sur grille bleue.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="barre">
+  <div class="marque"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="currentColor"/></svg><b>eleCAD</b></div>
+  <input id="titre" class="titre" aria-label="Titre du plan" value="Mon plan">
+  <div class="groupe" role="toolbar" aria-label="Outils">
+    <button data-outil="select" title="Sélection (V)">Sélection</button>
+    <button data-outil="mur" title="Tracer des murs (M)">Mur</button>
+    <button data-outil="lien" title="Relier une commande à un point (L)">Liaison</button>
+  </div>
+  <label class="opt" title="Épaisseur des nouveaux murs">Ép.
+    <select id="epaisseur">
+      <option value="7">7 cm</option>
+      <option value="10">10 cm</option>
+      <option value="20" selected>20 cm</option>
+      <option value="30">30 cm</option>
+    </select>
+  </label>
+  <div class="groupe">
+    <button id="annuler" title="Annuler (Ctrl+Z)">↶</button>
+    <button id="retablir" title="Rétablir (Ctrl+Y)">↷</button>
+    <button id="zoom-moins" title="Zoom arrière (-)" aria-label="Zoom arrière">−</button>
+    <button id="zoom-plus" title="Zoom avant (+)" aria-label="Zoom avant">+</button>
+    <button id="ajuster" title="Ajuster la vue (F)">Ajuster</button>
+  </div>
+  <div class="groupe bascules">
+    <label><input type="checkbox" id="aimant" checked> Grille</label>
+    <label><input type="checkbox" id="cotes" checked> Cotes</label>
+    <label><input type="checkbox" id="reperes" checked> Repères</label>
+  </div>
+  <details class="menu">
+    <summary>Fichier</summary>
+    <div class="menu-liste">
+      <button id="nouveau">Nouveau plan</button>
+      <button id="exemple">Charger l'exemple</button>
+      <label class="bouton">Ouvrir (.json)<input type="file" id="ouvrir" accept=".json,application/json" hidden></label>
+      <button id="enregistrer">Enregistrer (.json)</button>
+      <button id="exp-svg">Exporter en SVG</button>
+      <button id="exp-png">Exporter en PNG</button>
+      <button id="copier-json">Copier le plan (JSON)</button>
+      <button id="imprimer">Imprimer</button>
+    </div>
+  </details>
+</header>
+
+<main class="atelier">
+  <aside class="palette" id="palette" aria-label="Symboles"></aside>
+
+  <section class="zone">
+    <svg id="plan" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Plan électrique">
+      <defs>
+        <pattern id="g10" width="10" height="10" patternUnits="userSpaceOnUse">
+          <path d="M10,0 H0 V10" fill="none" class="grille-fine"/>
+        </pattern>
+        <pattern id="g100" width="100" height="100" patternUnits="userSpaceOnUse">
+          <rect width="100" height="100" fill="url(#g10)"/>
+          <path d="M100,0 H0 V100" fill="none" class="grille-forte"/>
+        </pattern>
+      </defs>
+      <rect id="fond" fill="url(#g100)"/>
+      <g id="c-murs"></g>
+      <g id="c-cotes"></g>
+      <g id="c-liens"></g>
+      <g id="c-items"></g>
+      <g id="c-sel"></g>
+      <g id="c-apercu"></g>
+    </svg>
+    <div class="aide" id="aide"></div>
+    <div class="etat" id="etat"></div>
+  </section>
+
+  <aside class="panneau">
+    <nav class="onglets" role="tablist">
+      <button role="tab" data-onglet="props" aria-selected="true">Propriétés</button>
+      <button role="tab" data-onglet="circuits">Circuits</button>
+      <button role="tab" data-onglet="nomen">Nomenclature</button>
+    </nav>
+    <div class="vue" id="v-props"></div>
+    <div class="vue" id="v-circuits" hidden></div>
+    <div class="vue" id="v-nomen" hidden></div>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/symboles.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
