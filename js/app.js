@@ -6,10 +6,11 @@
   const svg = $('#plan');
   const C = {
     murs: $('#c-murs'), cotes: $('#c-cotes'), liens: $('#c-liens'),
-    items: $('#c-items'), sel: $('#c-sel'), apercu: $('#c-apercu'),
+    items: $('#c-items'), sel: $('#c-sel'), apercu: $('#c-apercu'), fond: $('#c-fond'),
   };
   const COULEURS = ['#e8452c', '#2f7dd1', '#2e9e5b', '#b04fc4', '#e08a00', '#0f9aa6', '#c2366f', '#6b7a1f', '#5560d8', '#8a5a2b', '#d65db1', '#3c8d93'];
   const CLE = 'elecad.plan.v1';
+  const CLE_IMG = 'elecad.images.v1';
 
   let doc;
   let hist = [], hpos = -1;
@@ -22,6 +23,9 @@
   let drag = null;
   let espace = false;
   let numCache = null;
+  let niv = null;            // niveau affiché
+  let images = {};           // images de fond (hors historique) : id -> dataURL
+  let calib = null;          // points de calibrage du fond
   let mode = 'plan';         // plan | uni
   let uniZoom = 1;
 
@@ -30,6 +34,9 @@
   const r10 = (v) => Math.round(v / 10) * 10;
   const kind = (it) => SYMBOLES[it.type]?.kind || 'divers';
   const item = (id) => doc.items.find((i) => i.id === id);
+  const mursN = (n = niv) => doc.murs.filter((m) => m.niv === n);
+  const itemsN = (n = niv) => doc.items.filter((i) => i.niv === n);
+  const niveau = (n = niv) => doc.niveaux.find((x) => x.id === n) || doc.niveaux[0];
   const mur = (id) => doc.murs.find((m) => m.id === id);
   const circuit = (id) => doc.circuits.find((c) => c.id === id);
   const longueur = (m) => Math.hypot(m.x2 - m.x1, m.y2 - m.y1);
@@ -40,7 +47,7 @@
   /* ---------- Document, historique, sauvegarde ---------- */
 
   function vide() {
-    return { titre: 'Mon plan', murs: [], items: [], liens: [], circuits: [], actif: null, tableau: tableauDefaut(), devis: devisDefaut() };
+    return { titre: 'Mon plan', murs: [], items: [], liens: [], circuits: [], actif: null, tableau: tableauDefaut(), devis: devisDefaut(), niveaux: [{ id: 'n' + uid(), nom: 'Rez-de-chaussée', fond: null }] };
   }
 
   function exemple() {
@@ -106,6 +113,9 @@
 
   function preparer(d) {
     migrer(d);
+    if (!Array.isArray(d.niveaux) || !d.niveaux.length) d.niveaux = [{ id: 'n' + uid(), nom: 'Rez-de-chaussée', fond: null }];
+    const n0 = d.niveaux[0].id;
+    for (const o of [...d.murs, ...d.items]) if (!d.niveaux.some((n) => n.id === o.niv)) o.niv = n0;
     d.devis = Object.assign(devisDefaut(), d.devis || {});
     d.devis.options = Object.assign(devisDefaut().options, d.devis.options || {});
     return d;
@@ -122,6 +132,7 @@
 
   function restaurer(json) {
     doc = JSON.parse(json);
+    if (!doc.niveaux.some((n) => n.id === niv)) niv = doc.niveaux[0].id;
     if (sel && !trouverSel()) sel = null;
     if (attente && !item(attente)) attente = null;
     toutRendre();
@@ -137,7 +148,10 @@
 
   function charger(d) {
     doc = preparer(Object.assign(vide(), d));
-    sel = null; attente = null; trace = null;
+    if (d.images) images = Object.assign(images, d.images);
+    delete doc.images;
+    niv = doc.niveaux[0].id;
+    sel = null; attente = null; trace = null; calib = null;
     hist = []; hpos = -1;
     commit();
     toutRendre();
@@ -162,10 +176,12 @@
     rendreSel();
   }
 
-  function bornes() {
+  function bornes(n = niv, avecFond = true) {
     const xs = [], ys = [];
-    for (const m of doc.murs) { xs.push(m.x1, m.x2); ys.push(m.y1, m.y2); }
-    for (const i of doc.items) { xs.push(i.x - 30, i.x + 30); ys.push(i.y - 30, i.y + 30); }
+    for (const m of mursN(n)) { xs.push(m.x1, m.x2); ys.push(m.y1, m.y2); }
+    for (const i of itemsN(n)) { xs.push(i.x - 30, i.x + 30); ys.push(i.y - 30, i.y + 30); }
+    const f = niveau(n)?.fond;
+    if (avecFond && f && !xs.length) { xs.push(f.x, f.x + f.w); ys.push(f.y, f.y + f.h); }
     if (!xs.length) return null;
     return { x: Math.min(...xs), y: Math.min(...ys), X: Math.max(...xs), Y: Math.max(...ys) };
   }
@@ -204,10 +220,14 @@
 
   function couleurCircuit(id) { return circuit(id)?.couleur; }
 
-  function rendreMurs() {
-    C.murs.innerHTML = doc.murs.map((m) =>
+  function htmlMurs(n) {
+    return mursN(n).map((m) =>
       `<g data-k="mur" data-id="${m.id}"><line class="mur" x1="${m.x1}" y1="${m.y1}" x2="${m.x2}" y2="${m.y2}" stroke-width="${m.t}"/>` +
       `<line class="hit" x1="${m.x1}" y1="${m.y1}" x2="${m.x2}" y2="${m.y2}" stroke-width="${Math.max(m.t, 24)}"/></g>`).join('');
+  }
+
+  function rendreMurs() {
+    C.murs.innerHTML = htmlMurs(niv);
     rendreCotes();
   }
 
@@ -221,9 +241,8 @@
     return `<text class="${cls}" x="${mx}" y="${my}" text-anchor="middle" dominant-baseline="central" transform="rotate(${a} ${mx} ${my})">${metres(L)}</text>`;
   }
 
-  function rendreCotes() {
-    C.cotes.innerHTML = coche('cotes') ? doc.murs.map((m) => cote(m.x1, m.y1, m.x2, m.y2, m.t / 2 + 14)).join('') : '';
-  }
+  function htmlCotes(n) { return mursN(n).map((m) => cote(m.x1, m.y1, m.x2, m.y2, m.t / 2 + 14)).join(''); }
+  function rendreCotes() { C.cotes.innerHTML = coche('cotes') ? htmlCotes(niv) : ''; }
 
   function cheminLien(a, b) {
     const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1;
@@ -231,10 +250,12 @@
     return `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`;
   }
 
-  function rendreLiens() {
-    C.liens.innerHTML = doc.liens.map((l) => {
+  function rendreLiens() { C.liens.innerHTML = htmlLiens(niv); }
+
+  function htmlLiens(n) {
+    return doc.liens.map((l) => {
       const a = item(l.a), b = item(l.b);
-      if (!a || !b) return '';
+      if (!a || !b || a.niv !== n || b.niv !== n) return '';
       const col = couleurCircuit(a.circuit) || couleurCircuit(b.circuit) || 'var(--ink)';
       const d = cheminLien(a, b);
       return `<g data-k="lien" data-id="${l.id}"><path class="lien" d="${d}" stroke="${col}"/><path class="hit" d="${d}" stroke-width="16"/></g>`;
@@ -273,11 +294,26 @@
     return g + '</g>';
   }
 
-  function rendreItems() {
+  function htmlItems(n) {
     // Les portes et fenêtres d'abord, pour qu'elles « percent » les murs sans masquer les symboles.
-    const tri = [...doc.items].sort((a, b) => (SYMBOLES[b.type]?.archi ? 1 : 0) - (SYMBOLES[a.type]?.archi ? 1 : 0));
+    const tri = itemsN(n).sort((a, b) => (SYMBOLES[b.type]?.archi ? 1 : 0) - (SYMBOLES[a.type]?.archi ? 1 : 0));
+    return tri.map((it) => dessinItem(it)).join('');
+  }
+
+  function rendreItems() {
     numCache = numerotation(doc);
-    C.items.innerHTML = tri.map((it) => dessinItem(it)).join('');
+    C.items.innerHTML = htmlItems(niv);
+  }
+
+  function rendreFond() {
+    const f = niveau()?.fond;
+    const src = f && images[f.img];
+    C.fond.innerHTML = src ? `<image href="${src}" x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" opacity="${f.op}" preserveAspectRatio="none" ${f.verrou ? 'pointer-events="none"' : 'data-k="fond" style="cursor:move"'}/>` : '';
+  }
+
+  function rendreNiveaux() {
+    $('#niveaux').innerHTML = doc.niveaux.map((n) => `<button data-niv="${n.id}" aria-pressed="${n.id === niv}">${esc(n.nom)}</button>`).join('') +
+      '<button data-niv="+" title="Ajouter un niveau" aria-label="Ajouter un niveau">+ Niveau</button>';
   }
 
   function rendreSel() {
@@ -309,6 +345,7 @@
 
   function toutRendre() {
     $('#titre').value = doc.titre || '';
+    rendreNiveaux(); rendreFond();
     rendreMurs(); rendreLiens(); rendreItems(); rendreSel();
     rendrePanneaux();
   }
@@ -318,7 +355,7 @@
   function extremite(p, saufId) {
     const seuil = 14 * echelle();
     let best = null, bd = seuil;
-    for (const m of doc.murs) {
+    for (const m of mursN()) {
       if (m.id === saufId) continue;
       for (const q of [{ x: m.x1, y: m.y1 }, { x: m.x2, y: m.y2 }]) {
         const d = Math.hypot(q.x - p.x, q.y - p.y);
@@ -361,7 +398,7 @@
     const S = SYMBOLES[it.type];
     if (!libre && (S.mural || S.archi)) {
       let best = null;
-      for (const m of doc.murs) {
+      for (const m of mursN(it.niv || niv)) {
         const r = projection(q, m);
         const seuil = m.t / 2 + (S.archi ? 30 : 45);
         if (r.d < seuil && (!best || r.d < best.d)) best = { ...r, m };
@@ -401,7 +438,7 @@
     if (!L) return [];
     const ux = (m.x2 - m.x1) / L, uy = (m.y2 - m.y1) / L, a = Math.atan2(uy, ux) * 180 / Math.PI;
     const out = [];
-    for (const it of doc.items) {
+    for (const it of itemsN(m.niv)) {
       const S = SYMBOLES[it.type];
       if (!S || !(S.mural || S.archi)) continue;
       const vx = it.x - m.x1, vy = it.y - m.y1;
@@ -436,7 +473,7 @@
     const joints = [];
     for (const k of bouts) {
       const P = k === '1' ? { x: m.x1, y: m.y1 } : { x: m.x2, y: m.y2 };
-      for (const w of doc.murs) {
+      for (const w of mursN(m.niv)) {
         if (w.id === m.id) continue;
         for (const kk of ['1', '2']) {
           const Q = kk === '1' ? { x: w.x1, y: w.y1 } : { x: w.x2, y: w.y2 };
@@ -457,6 +494,177 @@
     }
   }
 
+  /* ---------- Niveaux ---------- */
+
+  const NOMS_NIVEAUX = ['Rez-de-chaussée', 'Étage', 'Cave', 'Grenier', '2e étage', 'Garage', 'Annexe'];
+
+  function changerNiveau(id) {
+    if (id === niv) return;
+    niv = id; sel = null; attente = null; calib = null;
+    finTrace();
+    toutRendre();
+    ajuster();
+  }
+
+  function ajouterNiveau() {
+    const pris = new Set(doc.niveaux.map((n) => n.nom));
+    const nom = NOMS_NIVEAUX.find((n) => !pris.has(n)) || `Niveau ${doc.niveaux.length + 1}`;
+    const n = { id: 'n' + uid(), nom, fond: null };
+    doc.niveaux.push(n);
+    commit();
+    changerNiveau(n.id);
+    montrerOnglet('props');
+    toast(`Niveau « ${nom} » ajouté : importez son plan ou tracez ses murs`);
+  }
+
+  function supprimerNiveau() {
+    if (doc.niveaux.length < 2) return;
+    const id = niv;
+    const ids = new Set(itemsN(id).map((i) => i.id));
+    doc.items = doc.items.filter((i) => i.niv !== id);
+    doc.murs = doc.murs.filter((m) => m.niv !== id);
+    doc.liens = doc.liens.filter((l) => !ids.has(l.a) && !ids.has(l.b));
+    doc.niveaux = doc.niveaux.filter((n) => n.id !== id);
+    niv = doc.niveaux[0].id;
+    commit(); toutRendre(); ajuster();
+    toast('Niveau supprimé (Ctrl+Z pour annuler)');
+  }
+
+  /* ---------- Plan de fond : import, opacité, déplacement, mise à l'échelle ---------- */
+
+  function persisterImages() {
+    const utiles = {};
+    for (const n of doc.niveaux) if (n.fond && images[n.fond.img]) utiles[n.fond.img] = images[n.fond.img];
+    try { localStorage.setItem(CLE_IMG, JSON.stringify(utiles)); }
+    catch (e) { toast('Plan de fond trop lourd pour la sauvegarde automatique : pensez à « Enregistrer (.json) ».'); }
+  }
+
+  function chargerScript(src) {
+    return new Promise((ok, ko) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = ok; s.onerror = () => ko(new Error('script'));
+      document.head.append(s);
+    });
+  }
+
+  const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+
+  async function imageDepuisFichier(f, page) {
+    const MAX = 2400;
+    let cv;
+    if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+      if (!window.pdfjsLib) await chargerScript(PDFJS + 'pdf.min.js');
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+      const pdf = await window.pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
+      const p = await pdf.getPage(Math.min(Math.max(1, page || 1), pdf.numPages));
+      const v0 = p.getViewport({ scale: 1 });
+      const vp = p.getViewport({ scale: MAX / Math.max(v0.width, v0.height) });
+      cv = document.createElement('canvas');
+      cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      const g = cv.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+      await p.render({ canvasContext: g, viewport: vp }).promise;
+      if (pdf.numPages > 1) toast(`PDF de ${pdf.numPages} pages : page ${p.pageNumber} importée`);
+    } else {
+      const url = URL.createObjectURL(f);
+      const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; });
+      const k = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+      cv = document.createElement('canvas');
+      cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+      const g = cv.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+      g.drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+    }
+    return { src: cv.toDataURL('image/jpeg', 0.85), w: cv.width, h: cv.height };
+  }
+
+  async function importerFond(f) {
+    if (!f) return;
+    toast('Import du plan…');
+    try {
+      const page = +($('#f-page')?.value || 1);
+      const { src, w, h } = await imageDepuisFichier(f, page);
+      const id = 'img' + uid();
+      images[id] = src;
+      const b = bornes(niv, false);
+      const larg = b ? Math.max(600, b.X - b.x) : 1500; // largeur provisoire, à corriger par la mise à l'échelle
+      niveau().fond = { img: id, x: b ? b.x : 0, y: b ? b.y : 0, w: larg, h: larg * h / w, op: 0.5, verrou: false };
+      commit(); persisterImages();
+      rendreFond(); ajuster(); rendreProps();
+      demarrerCalib();
+    } catch (e) {
+      toast(/script/.test(e.message) ? 'Lecture du PDF impossible (connexion requise la première fois).' : 'Fichier non reconnu : image (JPG, PNG) ou PDF attendu.');
+    }
+  }
+
+  function demarrerCalib() {
+    setOutil('calib');
+    calib = [];
+    aide();
+  }
+
+  function dessinerCalib() {
+    if (!calib) { return; }
+    const s = echelle();
+    C.apercu.innerHTML = calib.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="${6 * s}" fill="#ff7a1a"/>`).join('') +
+      (calib.length === 2 ? `<line x1="${calib[0].x}" y1="${calib[0].y}" x2="${calib[1].x}" y2="${calib[1].y}" stroke="#ff7a1a" stroke-width="${2 * s}"/>` : '');
+  }
+
+  function appliquerCalib(metresReels) {
+    const f = niveau().fond;
+    if (!f || !calib || calib.length < 2 || !(metresReels > 0)) return;
+    const [A, B] = calib;
+    const d = Math.hypot(B.x - A.x, B.y - A.y);
+    if (d < 1) return;
+    const k = metresReels * 100 / d;
+    f.x = A.x + (f.x - A.x) * k; f.y = A.y + (f.y - A.y) * k; f.w *= k; f.h *= k;
+    calib = null;
+    C.apercu.innerHTML = '';
+    commit(); setOutil('select'); rendreFond(); ajuster(); rendreProps();
+    toast('Plan mis à l\u2019échelle. Vous pouvez maintenant décalquer les murs.');
+  }
+
+  function blocNiveauEtFond() {
+    const n = niveau(), f = n.fond;
+    return `<h4>Niveau</h4>
+      <div class="ligne"><input id="n-nom" class="champ-in" value="${esc(n.nom)}" aria-label="Nom du niveau">${doc.niveaux.length > 1 ? '<button class="btn danger" id="n-suppr">Supprimer</button>' : ''}</div>
+      <p class="note">${itemsN().length} éléments et ${mursN().length} murs sur ce niveau. Page préc./suiv. pour changer de niveau. Tous les niveaux partagent le même tableau.</p>
+      <h4>Plan de fond</h4>
+      ${f ? `<label class="champ"><span>Opacité</span><input id="f-op" type="range" min="0.1" max="1" step="0.05" value="${f.op}"></label>
+        <label class="coche"><input type="checkbox" id="f-verrou" ${f.verrou ? 'checked' : ''}> Verrouiller le fond (sinon, glissez-le pour l\u2019aligner)</label>
+        <div class="ligne" style="margin-top:10px"><button class="btn plein" id="f-calib">Mettre à l\u2019échelle</button><button class="btn" id="f-masque">${f.op > 0 ? 'Masquer' : 'Afficher'}</button><button class="btn danger" id="f-suppr">Retirer</button></div>
+        ${calib && calib.length === 2 ? `<div class="calib"><label class="champ"><span>Distance réelle entre les deux points (m)</span><input id="f-dist" type="number" min="0.1" step="0.01" placeholder="ex. 4,25"></label><button class="btn plein" id="f-appl">Appliquer</button></div>` : ''}`
+        : `<p>Importez une photo ou un PDF du plan de ce niveau, puis décalquez les murs par-dessus.</p>`}
+      <div class="ligne" style="margin-top:10px"><label class="btn ${f ? '' : 'plein'}">${f ? 'Remplacer le plan' : 'Importer un plan (photo ou PDF)'}<input type="file" id="f-fichier" accept="image/*,.pdf,application/pdf" hidden></label>
+        <label class="pdfpage">Page PDF <input id="f-page" type="number" min="1" value="1"></label></div>`;
+  }
+
+  function lierNiveauEtFond() {
+    const n = niveau(), f = n.fond;
+    $('#n-nom')?.addEventListener('change', (e) => { n.nom = e.target.value.trim() || n.nom; commit(); rendreNiveaux(); rendrePanneaux(); });
+    $('#n-suppr')?.addEventListener('click', supprimerNiveau);
+    $('#f-fichier')?.addEventListener('change', (e) => { importerFond(e.target.files[0]); e.target.value = ''; });
+    if (!f) return;
+    $('#f-op').addEventListener('input', (e) => { f.op = +e.target.value; rendreFond(); });
+    $('#f-op').addEventListener('change', () => commit());
+    $('#f-verrou').addEventListener('change', (e) => { f.verrou = e.target.checked; commit(); rendreFond(); });
+    $('#f-calib').addEventListener('click', demarrerCalib);
+    $('#f-masque').addEventListener('click', () => { f.op = f.op > 0 ? 0 : 0.5; commit(); rendreFond(); rendreProps(); });
+    $('#f-suppr').addEventListener('click', () => { n.fond = null; commit(); persisterImages(); rendreFond(); rendreProps(); });
+    const dist = $('#f-dist');
+    if (dist) {
+      dist.focus();
+      const go = () => appliquerCalib(parseFloat(String(dist.value).replace(',', '.')));
+      $('#f-appl').addEventListener('click', go);
+      dist.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    }
+  }
+
+  function optionsNiveau(val) {
+    return doc.niveaux.map((n) => `<option value="${n.id}" ${n.id === val ? 'selected' : ''}>${esc(n.nom)}</option>`).join('');
+  }
+
   /* ---------- Outils ---------- */
 
   const AIDES = {
@@ -469,6 +677,7 @@
   function aide() {
     let t = AIDES[outil] || '';
     if (outil === 'lien' && attente) t = AIDES.lien2;
+    if (outil === 'calib') t = !calib || calib.length < 2 ? `Mise à l\u2019échelle : cliquez ${calib && calib.length ? 'le second' : 'le premier'} point d\u2019une distance connue sur le plan (une cote, une façade…)` : 'Saisissez la distance réelle dans le panneau Propriétés';
     if (outil === 'pose') {
       const S = SYMBOLES[poseType];
       t = `${S.nom} : cliquez sur le plan pour poser` + (S.mural || S.archi ? ' (il se cale sur le mur le plus proche · Alt : pose libre)' : '') + ' · Échap pour terminer';
@@ -486,7 +695,8 @@
     document.querySelectorAll('.sym').forEach((b) => b.setAttribute('aria-pressed', String(o === 'pose' && b.dataset.type === type)));
     svg.classList.toggle('outil-mur', o === 'mur');
     svg.classList.toggle('outil-pose', o === 'pose');
-    svg.classList.toggle('outil-lien', o === 'lien');
+    svg.classList.toggle('outil-lien', o === 'lien' || o === 'calib');
+    if (o !== 'calib' && calib) { calib = null; }
     aide();
     rendreSel();
   }
@@ -498,7 +708,7 @@
 
   function poser(type, p, libre) {
     const S = SYMBOLES[type];
-    const it = { id: uid(), type, x: 0, y: 0, rot: 0, circuit: null, label: type === 'texte' ? 'Pièce' : '' };
+    const it = { id: uid(), type, x: 0, y: 0, rot: 0, circuit: null, label: type === 'texte' ? 'Pièce' : '', niv };
     if (S.archi) it.w = type === 'porte' ? 80 : 120;
     const c = circuit(doc.actif);
     if (c && !SANS_CIRCUIT.includes(S.kind) && accepte(c, type)) it.circuit = c.id;
@@ -519,7 +729,7 @@
     const q = pointMur(p, libre, trace);
     if (!trace) { trace = q; traceDebut = q; apercuMur(p, libre); return; }
     if (Math.hypot(q.x - trace.x, q.y - trace.y) < 5) { finTrace(); return; }
-    doc.murs.push({ id: uid(), x1: trace.x, y1: trace.y, x2: q.x, y2: q.y, t: +$('#epaisseur').value });
+    doc.murs.push({ id: uid(), x1: trace.x, y1: trace.y, x2: q.x, y2: q.y, t: +$('#epaisseur').value, niv });
     commit();
     rendreMurs(); rendrePanneaux();
     if (traceDebut && Math.hypot(q.x - traceDebut.x, q.y - traceDebut.y) < 1) { finTrace(); return; }
@@ -536,7 +746,7 @@
   }
 
   function apercuPose(p, libre) {
-    const fantome = { id: 'fantome', type: poseType, x: 0, y: 0, rot: 0, label: poseType === 'texte' ? 'Pièce' : '' };
+    const fantome = { id: 'fantome', type: poseType, x: 0, y: 0, rot: 0, label: poseType === 'texte' ? 'Pièce' : '', niv };
     if (SYMBOLES[poseType].archi) fantome.w = poseType === 'porte' ? 80 : 120;
     placer(fantome, p, libre);
     C.apercu.innerHTML = `<g opacity=".45" style="pointer-events:none">${dessinItem(fantome, true).replace('data-k="item"', '')}</g>`;
@@ -615,12 +825,14 @@
     if (!o) {
       const n = doc.items.filter((i) => !['archi', 'texte'].includes(kind(i))).length;
       const L = doc.murs.reduce((s, m) => s + longueur(m), 0);
-      v.innerHTML = `<h2>${esc(doc.titre || 'Plan')}</h2>
-        <p>${doc.murs.length} murs (${metres(L)}) · ${n} équipements · ${doc.circuits.length} circuits · ${doc.liens.length} liaisons</p>
+      v.innerHTML = `<h2>${esc(niveau().nom)}</h2>
+        <p>${doc.niveaux.length > 1 ? 'Toute la maison : ' : ''}${doc.murs.length} murs (${metres(L)}) · ${n} équipements · ${doc.circuits.length} circuits · ${doc.liens.length} liaisons</p>
+        ${blocNiveauEtFond()}
         <h4>Pour commencer</h4>
         <p>1. Tracez les murs avec l\u2019outil <b>Mur</b>, nommez les pièces avec <b>Texte / pièce</b>.<br>2. Ajoutez portes et fenêtres, puis les symboles de la palette.<br>3. Créez les circuits (A, B, C…) dans l\u2019onglet <b>Circuits</b> : le circuit actif est attribué aux nouveaux symboles.<br>4. Reliez les interrupteurs à leurs points avec <b>Liaison</b>.<br>5. Réglez l\u2019alimentation, la terre et les différentiels dans <b>Tableau</b>.<br>6. Ouvrez <b>Schéma unifilaire</b> : il est généré automatiquement.</p>
         <h4>Raccourcis</h4>
-        <div class="kbd"><b>V / M / L</b><span>Sélection, mur, liaison</span><b>R</b><span>Tourner de 90° (Maj : sens inverse)</span><b>Suppr</b><span>Effacer la sélection</span><b>Ctrl+D</b><span>Dupliquer</span><b>Ctrl+Z / Ctrl+Y</b><span>Annuler / rétablir</span><b>Flèches</b><span>Décaler de 10 cm (Maj : 1 cm)</span><b>F</b><span>Ajuster la vue</span><b>Espace</b><span>Maintenir pour se déplacer</span><b>Alt</b><span>Poser sans se caler au mur</span></div>`;
+        <div class="kbd"><b>V / M / L</b><span>Sélection, mur, liaison</span><b>R</b><span>Tourner de 90° (Maj : sens inverse)</span><b>Suppr</b><span>Effacer la sélection</span><b>Ctrl+D</b><span>Dupliquer</span><b>Ctrl+Z / Ctrl+Y</b><span>Annuler / rétablir</span><b>Flèches</b><span>Décaler de 10 cm (Maj : 1 cm)</span><b>F</b><span>Ajuster la vue</span><b>Espace</b><span>Maintenir pour se déplacer</span><b>Alt</b><span>Poser sans se caler au mur</span><b>Page préc./suiv.</b><span>Changer de niveau</span></div>`;
+      lierNiveauEtFond();
       return;
     }
     if (sel.k === 'mur') {
@@ -652,6 +864,7 @@
       ${code || loc ? `<p>${code ? `Repère <b>${esc(code)}</b>` : 'Sans circuit'}${loc ? ' · ' + esc(loc) : ''}</p>` : ''}
       <label class="champ"><span>${o.type === 'texte' ? 'Texte' : 'Repère / note'}</span><input id="p-label" value="${esc(o.label || '')}" placeholder="${o.type === 'texte' ? '' : 'ex. plan de travail, h = 110 cm'}"></label>
       ${avecCircuit ? `<label class="champ"><span>Circuit</span><select id="p-circuit">${optionsCircuits(o.circuit, o.type)}</select></label>` : ''}
+      ${doc.niveaux.length > 1 ? `<label class="champ"><span>Niveau</span><select id="p-niv">${optionsNiveau(o.niv)}</select></label>` : ''}
       ${S.archi ? `<label class="champ"><span>Largeur (cm)</span><input id="p-w" type="number" min="20" max="600" step="5" value="${o.w || 80}"></label>` : ''}
       ${o.type === 'texte' ? `<label class="champ"><span>Taille du texte</span><input id="p-fs" type="number" min="8" max="120" step="2" value="${o.fs || 28}"></label>` : ''}
       <div class="ligne">
@@ -671,6 +884,7 @@
     $('#p-rd').addEventListener('click', () => tourner(90));
     $('#p-flip')?.addEventListener('click', () => { o.flip = !o.flip; commit(); rendreItems(); });
     $('#p-dup').addEventListener('click', dupliquer);
+    $('#p-niv')?.addEventListener('change', (e) => { o.niv = e.target.value; sel = null; commit(); toutRendre(); toast('Élément déplacé vers « ' + niveau(o.niv).nom + ' »'); });
     $('#p-suppr').addEventListener('click', supprimer);
   }
 
@@ -996,10 +1210,23 @@
   }
 
   function svgExport() {
-    const b = bornes() || { x: 0, y: 0, X: 1000, Y: 700 };
+    // Tous les niveaux qui ont du contenu, l'un sous l'autre, chacun avec son titre.
+    numCache = numerotation(doc);
     const pad = 70;
-    const x = b.x - pad, y = b.y - pad, w = b.X - b.x + pad * 2;
-    const hPlan = b.Y - b.y + pad * 2;
+    const nivs = doc.niveaux.map((n) => ({ n, b: bornes(n.id, false) })).filter((o) => o.b);
+    if (!nivs.length) nivs.push({ n: niveau(), b: { x: 0, y: 0, X: 1000, Y: 700 } });
+    const titres = doc.niveaux.length > 1;
+    const x = Math.min(...nivs.map((o) => o.b.x)) - pad, y = Math.min(...nivs.map((o) => o.b.y)) - pad;
+    const w = Math.max(...nivs.map((o) => o.b.X - o.b.x)) + pad * 2;
+    let yy = y, plans = '';
+    for (const { n, b } of nivs) {
+      const top = titres ? 60 : 0;
+      const dx = x + pad - b.x, dy = yy + top + pad - b.y;
+      if (titres) plans += `<text x="${x + 20}" y="${yy + 44}" class="titre">${esc(n.nom)}</text>`;
+      plans += `<g transform="translate(${dx} ${dy})">${htmlMurs(n.id)}${coche('cotes') ? htmlCotes(n.id) : ''}${htmlLiens(n.id)}${htmlItems(n.id)}</g>`;
+      yy += top + b.Y - b.y + pad * 2;
+    }
+    const hPlan = yy - y;
     const nCol = w < 1400 ? 2 : 3;
     const lignesLeg = Math.ceil(doc.circuits.length / nCol);
     const hCart = 110 + lignesLeg * 26;
@@ -1025,7 +1252,7 @@
       .rep{font:600 10px Inter,Arial,sans-serif}
       .titre{font:700 24px Outfit,Inter,Arial,sans-serif;fill:#10223a}.leg{font:500 13px Inter,Arial,sans-serif;fill:#10223a}
     </style>`;
-    let corps = C.murs.innerHTML + (coche('cotes') ? C.cotes.innerHTML : '') + C.liens.innerHTML + C.items.innerHTML;
+    let corps = plans;
     corps = corps.replace(/var\(--ink\)/g, '#10223a').replace(/var\(--paper\)/g, '#ffffff').replace(/var\(--muted\)/g, '#5a6b80');
     return { w, h, texte: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${Math.round(w)}" height="${Math.round(h)}">${style}<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#ffffff"/>${corps}${cart}</svg>` };
   }
@@ -1079,6 +1306,14 @@
     if (outil === 'mur') { clicMur(p, e.shiftKey); return; }
     if (outil === 'pose') { poser(poseType, p, e.altKey); return; }
     if (outil === 'lien') { clicLien(cible); return; }
+    if (outil === 'calib') {
+      if (!calib || calib.length >= 2) calib = [];
+      calib.push({ x: p.x, y: p.y });
+      dessinerCalib(); aide();
+      if (calib.length === 2) { sel = null; montrerOnglet('props'); rendreProps(); }
+      return;
+    }
+    if (cible?.dataset.k === 'fond') { const f = niveau().fond; drag = { mode: 'fond', dx: p.x - f.x, dy: p.y - f.y, moved: false }; return; }
     if (e.target.dataset.h && sel?.k === 'mur') { const h = e.target.dataset.h; drag = { mode: 'poignee', id: sel.id, h, moved: false, ctx: e.altKey ? null : preparerMur(mur(sel.id), h === '1' ? 'debut' : 'fin') }; return; }
     if (cible) {
       sel = { k: cible.dataset.k, id: cible.dataset.id };
@@ -1101,6 +1336,11 @@
         vue.y = drag.vy - (e.clientY - drag.sy) * s;
         svg.classList.add('glisse');
         appliquerVue();
+      } else if (drag.mode === 'fond') {
+        const f = niveau().fond;
+        f.x = p.x - drag.dx; f.y = p.y - drag.dy;
+        drag.moved = true;
+        rendreFond();
       } else if (drag.mode === 'item') {
         const it = item(drag.id);
         placer(it, { x: p.x - drag.dx, y: p.y - drag.dy }, e.altKey);
@@ -1182,6 +1422,7 @@
     else if (k === 'm') setOutil('mur');
     else if (k === 'l') setOutil('lien');
     else if (k === 'f') ajuster();
+    else if (k === 'pageup' || k === 'pagedown') { const i = doc.niveaux.findIndex((n) => n.id === niv) + (k === 'pageup' ? 1 : -1); if (doc.niveaux[i]) changerNiveau(doc.niveaux[i].id); e.preventDefault(); }
     else if (k === '+' || k === '=') zoomer(1 / 1.25);
     else if (k === '-') zoomer(1.25);
     else if (k === ' ') { espace = true; e.preventDefault(); }
@@ -1196,6 +1437,7 @@
   /* ---------- Barre d'outils ---------- */
 
   document.querySelectorAll('[data-outil]').forEach((b) => b.addEventListener('click', () => setOutil(b.dataset.outil)));
+  $('#niveaux').addEventListener('click', (e) => { const b = e.target.closest('[data-niv]'); if (!b) return; b.dataset.niv === '+' ? ajouterNiveau() : changerNiveau(b.dataset.niv); });
   document.querySelectorAll('[data-onglet]').forEach((b) => b.addEventListener('click', () => montrerOnglet(b.dataset.onglet)));
   $('#annuler').addEventListener('click', defaire);
   $('#retablir').addEventListener('click', refaire);
@@ -1212,7 +1454,8 @@
   const fermerMenu = () => $('.menu').removeAttribute('open');
   $('#nouveau').addEventListener('click', () => { fermerMenu(); charger(vide()); toast('Nouveau plan'); });
   $('#exemple').addEventListener('click', () => { fermerMenu(); charger(exemple()); });
-  $('#enregistrer').addEventListener('click', () => { fermerMenu(); telecharger(nomFichier('json'), new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' })); });
+  $('#enregistrer').addEventListener('click', () => { fermerMenu(); const imgs = {}; for (const n of doc.niveaux) if (n.fond && images[n.fond.img]) imgs[n.fond.img] = images[n.fond.img];
+    telecharger(nomFichier('json'), new Blob([JSON.stringify({ ...doc, images: imgs }, null, 2)], { type: 'application/json' })); });
   $('#copier-json').addEventListener('click', () => { fermerMenu(); copier(JSON.stringify(doc), 'Plan copié dans le presse-papiers'); });
   $('#exp-svg').addEventListener('click', () => { fermerMenu(); telecharger(nomFichier(mode === 'uni' ? 'unifilaire.svg' : 'svg'), new Blob([vueExport().texte], { type: 'image/svg+xml' })); });
   $('#exp-png').addEventListener('click', () => { fermerMenu(); exporterPNG(); });
@@ -1236,6 +1479,8 @@
   let initial = null;
   try { const s = localStorage.getItem(CLE); if (s) initial = JSON.parse(s); } catch (e) { /* rien */ }
   doc = preparer(Object.assign(vide(), initial || exemple()));
+  niv = doc.niveaux[0].id;
+  try { images = JSON.parse(localStorage.getItem(CLE_IMG) || '{}'); } catch (e) { images = {}; }
   commit();
   toutRendre();
   setOutil('select');

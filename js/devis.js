@@ -30,7 +30,7 @@ function longueursCables(doc, num) {
     if (!pts.length) { out.push({ c, m: 0 }); continue; }
     let pos = tab || pts[0];
     let cm = 0;
-    for (const p of pts) { cm += Math.abs(p.x - pos.x) + Math.abs(p.y - pos.y); pos = p; }
+    for (const p of pts) { cm += Math.abs(p.x - pos.x) + Math.abs(p.y - pos.y) + (p.niv !== pos.niv ? 300 : 0); pos = p; }
     const m = Math.ceil((cm / 100 + pts.length * 2.5) * 1.15);
     out.push({ c, m });
   }
@@ -129,7 +129,7 @@ function htmlDevis(doc, num, protections, materiel) {
         return `<tr><td><b>${e(c.nom)}</b></td><td>${e(c.desc || TYPES_CIRCUIT[c.type].nom)}</td><td>${e(cableDe(doc, c))}</td><td>${polesDe(doc, c)} ${c.calibre} A${d ? ` · ${d.sens} mA` : ''}</td><td class="n">${doc.items.filter((i) => i.circuit === c.id).length}</td><td class="n">${m} m</td></tr>`;
       }).join('')}
       </tbody></table>
-      <p class="dv-note">Longueurs estimées depuis le plan (trajets à angle droit depuis le tableau, 2,5 m par point pour les descentes, 15 % de marge) : ${[...parCable.entries()].map(([k, m]) => `${e(k)} ≈ ${m} m`).join(' · ')}. À confirmer par l\u2019entreprise.</p>
+      <p class="dv-note">Longueurs estimées depuis le plan (trajets à angle droit depuis le tableau, 3 m par changement de niveau, 2,5 m par point pour les descentes, 15 % de marge) : ${[...parCable.entries()].map(([k, m]) => `${e(k)} ≈ ${m} m`).join(' · ')}. À confirmer par l\u2019entreprise.</p>
     </section>
 
     <section class="dv-bloc">

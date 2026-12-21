@@ -42,14 +42,17 @@ function coupe(a, b, c, d) {
 }
 
 function localDe(doc, it) {
-  const pieces = doc.items.filter((i) => i.type === 'texte' && i.label);
-  if (!pieces.length) return '';
+  const pieces = doc.items.filter((i) => i.type === 'texte' && i.label && i.niv === it.niv);
+  const nv = (doc.niveaux || []).length > 1 ? (doc.niveaux.find((n) => n.id === it.niv)?.nom || '') : '';
+  const pre = (t) => (nv ? (t ? `${nv} · ${t}` : nv) : t);
+  if (!pieces.length) return pre('');
   const tri = pieces.map((p) => ({ p, d: Math.hypot(p.x - it.x, p.y - it.y) })).sort((a, b) => a.d - b.d);
+  const murs = doc.murs.filter((m) => m.niv === it.niv);
   for (const { p } of tri) {
-    const bloque = doc.murs.some((m) => coupe(it, p, { x: m.x1, y: m.y1 }, { x: m.x2, y: m.y2 }));
-    if (!bloque) return p.label;
+    const bloque = murs.some((m) => coupe(it, p, { x: m.x1, y: m.y1 }, { x: m.x2, y: m.y2 }));
+    if (!bloque) return pre(p.label);
   }
-  return tri[0].p.label;
+  return pre(tri[0].p.label);
 }
 
 const HUMIDE = /bain|douche|salle d.?eau|sdb/i;

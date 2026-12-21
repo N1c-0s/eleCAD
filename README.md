@@ -11,6 +11,23 @@ Aucune installation, aucune dépendance : HTML, CSS et JavaScript.
 
 Le plan est sauvegardé automatiquement dans le navigateur. Pour le garder ailleurs ou le transmettre, utilisez *Fichier → Enregistrer (.json)*.
 
+## Importer le plan de la maison
+
+Pour aller vite, décalquez le plan existant au lieu de tout redessiner :
+
+1. Onglet *Propriétés* (sans rien sélectionner) → **Importer un plan (photo ou PDF)**. Pour un PDF de plusieurs pages, indiquez d'abord le numéro de la page.
+2. L'application passe en **mise à l'échelle** : cliquez les deux extrémités d'une distance connue (une cote, une façade), puis saisissez la distance réelle en mètres. Le plan est mis à la bonne taille.
+3. Réglez l'opacité, glissez le fond pour l'aligner si besoin, puis cochez **Verrouiller le fond**.
+4. Tracez les murs par-dessus avec l'outil *Mur*.
+
+Le fond sert seulement de guide : il n'apparaît ni dans les exports ni à l'impression. Les images sont réduites (2 400 px au plus) et gardées dans le navigateur. Si elles sont trop lourdes pour la sauvegarde automatique, l'application le signale : utilisez alors *Enregistrer (.json)*, qui contient aussi les fonds. La lecture des PDF utilise pdf.js, chargé depuis cdnjs à la première utilisation (connexion Internet requise).
+
+## Niveaux
+
+La barre en haut à gauche du plan liste les niveaux (rez-de-chaussée, étage, cave, grenier…). **+ Niveau** en ajoute un. Le nom se modifie et le niveau se supprime dans l'onglet *Propriétés*. Les touches Page préc./suiv. changent de niveau.
+
+Chaque niveau a ses murs, ses symboles et son plan de fond, mais **tous partagent le même tableau et les mêmes circuits** : un circuit peut desservir plusieurs niveaux. Le niveau d'un symbole peut être changé dans ses propriétés. Sur l'unifilaire et dans la demande de devis, la pièce de chaque point est précédée du niveau (« Étage · Chambre »). L'export du plan de position place tous les niveaux l'un sous l'autre, chacun avec son titre.
+
 ## Plan de position
 
 - **Murs** : tracé point par point, angles droits par défaut (Maj pour un angle libre), aimantation sur la grille de 10 cm et sur les autres murs, cotes automatiques.
@@ -82,6 +99,7 @@ L'onglet *Matériel* liste les protections du tableau, les câbles par circuit e
 | + / − ou molette | Zoom |
 | Espace maintenu, ou glisser le fond | Se déplacer |
 | Alt | Poser ou déplacer sans accrocher au mur |
+| Page préc. / suiv. | Changer de niveau |
 | Échap / clic droit | Terminer le tracé, revenir à la sélection |
 
 ## Structure
@@ -96,7 +114,7 @@ js/devis.js         demande de devis (document imprimable)
 js/app.js           éditeur : plan, outils, panneaux, exports
 ```
 
-Le fichier `.json` contient `titre`, `murs`, `items`, `liens`, `circuits`, `tableau` et `devis` (coordonnées en centimètres). Les plans enregistrés avec la première version (règles françaises) sont convertis à l'ouverture.
+Le fichier `.json` contient `titre`, `niveaux`, `murs`, `items`, `liens`, `circuits`, `tableau`, `devis` et `images` (plans de fond) (coordonnées en centimètres). Les plans enregistrés avec la première version (règles françaises) sont convertis à l'ouverture.
 
 ## Avertissement
 
